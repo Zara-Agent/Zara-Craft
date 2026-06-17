@@ -121,6 +121,11 @@
     position: fixed; left: 50%; bottom: 66px; transform: translateX(-50%);
     z-index: 5; pointer-events: none; image-rendering: pixelated; display: none;
   }
+  /* hunger drumsticks, stacked just above the hearts */
+  #hunger {
+    position: fixed; left: 50%; bottom: 88px; transform: translateX(-50%);
+    z-index: 5; pointer-events: none; image-rendering: pixelated; display: none;
+  }
 
   /* inventory screen layout */
   .inv-panel .mode-btn {
@@ -213,6 +218,7 @@
   <div id="water-overlay"></div>
   <div id="hurt-overlay"></div>
   <div id="hud"></div>
+  <canvas id="hunger" width="220" height="20"></canvas>
   <canvas id="hearts" width="220" height="20"></canvas>
   <div id="hotbar"></div>
 

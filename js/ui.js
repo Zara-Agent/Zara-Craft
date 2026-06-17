@@ -261,6 +261,46 @@ export function createUI(opts) {
     }
   }
 
+  // ---- hunger drumsticks ---------------------------------------------------
+  const hungerCanvas = document.getElementById('hunger');
+  function drumstick(ctx, x, y, s, color, boneColor) {
+    // meaty blob
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x + s * 0.42, y + s * 0.45, s * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+    // bone sticking out to the lower-right
+    ctx.strokeStyle = boneColor; ctx.lineWidth = Math.max(2, s * 0.13);
+    ctx.beginPath();
+    ctx.moveTo(x + s * 0.62, y + s * 0.62);
+    ctx.lineTo(x + s * 0.9, y + s * 0.9);
+    ctx.stroke();
+    ctx.fillStyle = boneColor;
+    ctx.beginPath(); ctx.arc(x + s * 0.92, y + s * 0.9, s * 0.1, 0, Math.PI * 2); ctx.fill();
+  }
+  function setHunger(food, maxFood, visible) {
+    hungerCanvas.style.display = visible ? 'block' : 'none';
+    if (!visible) return;
+    const ctx = hungerCanvas.getContext('2d');
+    ctx.clearRect(0, 0, hungerCanvas.width, hungerCanvas.height);
+    const icons = Math.ceil(maxFood / 2);
+    const s = 18, gap = 2;
+    for (let i = 0; i < icons; i++) {
+      // draw right-to-left so hunger empties from the inside (MC-like)
+      const x = (icons - 1 - i) * (s + gap), y = 1;
+      drumstick(ctx, x, y, s, '#3a2a14', '#2a2018');   // empty slot
+      const filled = food - i * 2;
+      if (filled >= 2) {
+        drumstick(ctx, x, y, s, '#b5651d', '#e9dcc3');
+      } else if (filled === 1) {
+        ctx.save();
+        ctx.beginPath(); ctx.rect(x, y, s / 2, s); ctx.clip();
+        drumstick(ctx, x, y, s, '#b5651d', '#e9dcc3');
+        ctx.restore();
+      }
+    }
+  }
+
   // ---- wiring --------------------------------------------------------------
   invEl.addEventListener('click', e => { if (e.target === invEl) onBackdropClose(); });
   modeBtn.addEventListener('click', () => { returnCursor(); onToggleCreative(); afterChange(); });
@@ -274,6 +314,7 @@ export function createUI(opts) {
     refreshHotbar,
     refreshInventory: renderBody,
     setHealth,
+    setHunger,
     inventoryOpen: () => invOpen,
     showInventory(show) {
       invOpen = show;

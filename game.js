@@ -43,6 +43,10 @@ const MAX_HP = 20;
 let hp = typeof saved.hp === 'number' ? clamp(saved.hp, 0, MAX_HP) : MAX_HP;
 let invulnT = 0;      // damage i-frames
 let regenT = 0;       // time since last hurt (drives slow regen)
+const MAX_FOOD = 20;
+let food = typeof saved.food === 'number' ? clamp(saved.food, 0, MAX_FOOD) : MAX_FOOD;
+let foodDrainT = 0;   // accumulated exertion → spends a hunger point
+let starveT = 0;      // starvation damage timer (when food hits 0)
 
 const inventory = createInventory(saved.inv);
 // Migrate a pre-inventory save: pour the old 9-slot hotbar into the new bag.
@@ -263,6 +267,7 @@ const ui = createUI({
 });
 function updateHearts() {
   ui.setHealth(hp, MAX_HP, !creative);
+  ui.setHunger(food, MAX_FOOD, !creative);
 }
 refreshHand();
 updateHearts();
@@ -626,10 +631,11 @@ document.addEventListener('mousedown', e => {
     return;
   }
 
-  // Right-click to eat held food (works whether or not a block is targeted).
+  // Right-click to eat held food — restores hunger (which in turn regenerates
+  // health), the way it works in the original.
   if (e.button === 2 && isFood(heldId())) {
-    if (!creative && hp < MAX_HP && (inventory.get(selected)?.count || 0) > 0) {
-      hp = Math.min(MAX_HP, hp + foodHeal(heldId()));
+    if (!creative && food < MAX_FOOD && (inventory.get(selected)?.count || 0) > 0) {
+      food = Math.min(MAX_FOOD, food + foodHeal(heldId()) + 1);
       inventory.removeOne(selected);
       updateHearts();
       ui.refreshHotbar();
@@ -735,6 +741,7 @@ function saveState() {
     sel: selected,
     inv: inventory.serialize(),
     hp,
+    food,
     creative,
     spawn: [Math.round(spawnX * 100) / 100, Math.round(spawnZ * 100) / 100],
     muted: isMuted(),
@@ -802,9 +809,27 @@ function animate() {
 
     // Health regen + i-frames
     if (invulnT > 0) invulnT -= dt;
+    // Hunger: exertion drains it (sprinting costs more), then it starves you.
+    if (!creative) {
+      foodDrainT += dt * (player.sprinting ? 2.2 : 1.0);
+      if (foodDrainT >= 16 && food > 0) {
+        foodDrainT = 0; food = Math.max(0, food - 1); updateHearts();
+      }
+      if (food <= 0) {
+        starveT += dt;
+        if (starveT >= 4 && hp > 1) {   // starvation floors at 1 HP, never kills
+          starveT = 0; hp = Math.max(1, hp - 1); updateHearts();
+        }
+      } else {
+        starveT = 0;
+      }
+    }
+
     regenT += dt;
-    if (!creative && hp > 0 && hp < MAX_HP && regenT > 4) {
-      regenT = 2.5; hp = Math.min(MAX_HP, hp + 1); updateHearts();
+    // Natural regen needs a reasonably full belly, and burns hunger to heal.
+    if (!creative && hp > 0 && hp < MAX_HP && food > 6 && regenT > 4) {
+      regenT = 2.5; hp = Math.min(MAX_HP, hp + 1);
+      food = Math.max(0, food - 1); updateHearts();
     }
     if (parseFloat(hurtOverlay.style.opacity) > 0) {
       hurtOverlay.style.opacity = String(Math.max(0, parseFloat(hurtOverlay.style.opacity) - dt * 1.8));
