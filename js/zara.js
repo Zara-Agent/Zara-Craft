@@ -82,22 +82,45 @@ export function createZara(scene, hooks = {}) {
     return best;
   }
 
-  function command(text) {
-    const t = (text || '').toLowerCase().trim();
-    if (!t) return;
+  // ── her real brain (the Zara LLM on the phone, via the tunnel) ──
+  const BRAIN_URL = hooks.brainUrl || 'https://example.com/api/zara-game';
+  async function brainReply(text) {
+    try {
+      const r = await fetch(BRAIN_URL, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text }),
+      });
+      const d = await r.json();
+      return (d && d.reply) ? d.reply : '';
+    } catch (e) { return ''; }
+  }
+
+  // Apply a game action from the text (sets state); returns a short fallback
+  // line, or null if it's pure chat. Actions stay deterministic/instant; the
+  // VOICE comes from the LLM.
+  function applyAction(t) {
     const mine = t.match(/(?:mine|dig|chop|get|gather)\s+([a-z]+)/);
     if (mine) {
-      let name = ALIAS[mine[1]] || mine[1];
+      const name = ALIAS[mine[1]] || mine[1];
       const id = BLOCK_BY_NAME[name];
-      if (!id) { say(`hmm, I don't know "${mine[1]}". try wood, stone, dirt, sand.`); return; }
+      if (!id) return `I don't know "${mine[1]}" — try wood, stone, dirt, sand.`;
       mineId = id; mineLeft = 16; state = 'mine';
-      say(`on it — fetching some ${name} for you.`); return;
+      return `on it — getting some ${name}.`;
     }
-    if (/\b(stop|stay|wait|halt)\b/.test(t)) { state = 'idle'; say('staying put.'); return; }
-    if (/\b(come|here)\b/.test(t)) { state = 'come'; say('coming!'); return; }
-    if (/\b(follow|with me|let'?s go)\b/.test(t)) { state = 'follow'; say('following you 🙂'); return; }
-    if (/\b(wander|explore|roam|look around)\b/.test(t)) { state = 'wander'; wanderT = null; say('exploring a bit…'); return; }
-    say("I can: follow · come · stop · wander · mine wood/stone/dirt/sand.");
+    if (/\b(stop|stay|wait|halt)\b/.test(t)) { state = 'idle'; return 'staying put.'; }
+    if (/\b(come|here)\b/.test(t)) { state = 'come'; return 'coming!'; }
+    if (/\b(follow|with me|let'?s go)\b/.test(t)) { state = 'follow'; return 'following you.'; }
+    if (/\b(wander|explore|roam|look around)\b/.test(t)) { state = 'wander'; wanderT = null; return 'exploring a bit.'; }
+    return null;
+  }
+
+  async function command(text) {
+    const t = (text || '').toLowerCase().trim();
+    if (!t) return;
+    const fb = applyAction(t);   // execute the action right away (she moves)
+    say('…');                    // thinking — her real brain is answering
+    const reply = await brainReply(text);
+    say(reply || fb || "(brain offline — I can still: follow · come · stop · mine wood)");
   }
 
   function update(dt, player) {
