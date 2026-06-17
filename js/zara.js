@@ -90,9 +90,23 @@ export function createZara(scene, hooks = {}) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: text }),
       });
-      const d = await r.json();
-      return (d && d.reply) ? d.reply : '';
-    } catch (e) { return ''; }
+      return await r.json();   // { reply, action, target }
+    } catch (e) { return null; }
+  }
+
+  // Apply the action the LLM picked (authoritative — handles loose phrasing
+  // the keyword pass misses, e.g. "go grab us some logs" → mine wood).
+  function applyServerAction(a, target) {
+    if (!a || a === 'none') return;
+    if (a === 'follow') state = 'follow';
+    else if (a === 'come') state = 'come';
+    else if (a === 'stop') state = 'idle';
+    else if (a === 'wander') { state = 'wander'; wanderT = null; }
+    else if (a === 'mine') {
+      const name = ALIAS[target] || target || 'log';
+      const id = BLOCK_BY_NAME[name];
+      if (id) { mineId = id; mineLeft = 16; state = 'mine'; }
+    }
   }
 
   // Apply a game action from the text (sets state); returns a short fallback
@@ -117,10 +131,11 @@ export function createZara(scene, hooks = {}) {
   async function command(text) {
     const t = (text || '').toLowerCase().trim();
     if (!t) return;
-    const fb = applyAction(t);   // execute the action right away (she moves)
+    const fb = applyAction(t);   // instant keyword action (clear commands)
     say('…');                    // thinking — her real brain is answering
-    const reply = await brainReply(text);
-    say(reply || fb || "(brain offline — I can still: follow · come · stop · mine wood)");
+    const res = await brainReply(text);
+    if (res && res.action) applyServerAction(res.action, res.target);  // LLM action wins
+    say((res && res.reply) || fb || "(brain offline — I can still: follow · come · stop · mine wood)");
   }
 
   function update(dt, player) {
