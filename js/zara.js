@@ -363,9 +363,14 @@ export function createZara(scene, hooks = {}) {
     if (moving) {
       const dx = tx - pos.x, dz = tz - pos.z, d = Math.hypot(dx, dz) || 1;
       const nx = pos.x + dx / d * speed * dt, nz = pos.z + dz / d * speed * dt;
+      const onGround = solidAt(pos.x, pos.y - 0.1, pos.z);
       const blocked = solidAt(nx, pos.y + 0.1, nz);
-      if (blocked && !solidAt(nx, pos.y + 1.2, nz) && solidAt(pos.x, pos.y - 0.1, pos.z) && Math.abs(vy) < 0.05) {
-        vy = 6.2; // hop a 1-block step
+      // Step up onto a 1-block ledge: solid ahead at foot, clear at head, and
+      // she's on the ground (not already mid-jump). vy = 7.8 → apex ≈ 1.4
+      // blocks, enough to actually clear a full block (the old 6.2 only made
+      // ~0.87 so she'd bonk and never climb).
+      if (blocked && onGround && vy < 1.0 && !solidAt(nx, pos.y + 1.2, nz)) {
+        vy = 7.8;
       }
       if (!solidAt(nx, pos.y + 0.1, nz)) { pos.x = nx; pos.z = nz; }
       else if (!solidAt(nx, pos.y + 0.1, pos.z)) pos.x = nx;
