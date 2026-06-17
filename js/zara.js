@@ -28,24 +28,75 @@ export function createZara(scene, hooks = {}) {
   const hitMob = hooks.hitMob || (() => false);    // (mob,fromX,fromZ,dmg) -> killed?
   const onPlace = hooks.onPlace || (() => {});      // (x,y,z,id) for build fx
 
-  // ---- build a simple player-shaped avatar (head/torso/arms/legs) ----
+  // ---- build a detailed player-shaped avatar (face, hair, dress, jointed
+  // limbs with hands + shoes) ----
   const group = new THREE.Group();
-  const skin = 0xe9b48c, shirt = 0x7b5cff, pants = 0x33334d;
-  // MeshBasic (unlit) — the voxel engine renders blocks with a custom
-  // material and has no standard scene lights, so a Lambert/Standard avatar
-  // would shade to BLACK. Basic shows her true colours; we fake depth with a
-  // slightly darker tone per body part below.
+  const skin = 0xf0c290, hair = 0x3a2a1e, dress = 0x7b5cff,
+        trim = 0xa593ff, legs = 0x33334d, shoe = 0x20202e;
+  // MeshBasic (unlit) — the voxel engine has no standard scene lights, so a
+  // Lambert/Standard avatar would shade to BLACK. Basic shows true colours.
   const mat = (c) => new THREE.MeshBasicMaterial({ color: c });
   const part = (w, h, d, c, x, y, z) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
     m.position.set(x, y, z); group.add(m); return m;
   };
-  const legL = part(0.22, 0.7, 0.25, pants, -0.12, 0.35, 0);
-  const legR = part(0.22, 0.7, 0.25, pants,  0.12, 0.35, 0);
-  part(0.5, 0.7, 0.28, shirt, 0, 1.05, 0);                 // torso
-  const armL = part(0.18, 0.6, 0.2, shirt, -0.34, 1.05, 0);
-  const armR = part(0.18, 0.6, 0.2, shirt,  0.34, 1.05, 0);
-  part(0.45, 0.45, 0.45, skin, 0, 1.65, 0);                // head
+  // A limb that pivots from its top joint, so it swings naturally; optional
+  // end cap = a hand (skin) or shoe.
+  function limb(w, h, d, color, jx, jy, jz, endColor, isFoot) {
+    const g = new THREE.Group();
+    g.position.set(jx, jy, jz);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color));
+    m.position.y = -h / 2; g.add(m);
+    if (endColor) {
+      const eh = h * 0.16;
+      const e = new THREE.Mesh(new THREE.BoxGeometry(
+        w * (isFoot ? 1.05 : 0.98), eh, d * (isFoot ? 1.25 : 0.98)), mat(endColor));
+      e.position.set(0, -h + eh * 0.5, isFoot ? d * 0.08 : 0);
+      g.add(e);
+    }
+    group.add(g); return g;
+  }
+
+  // Face texture (eyes, brows, blush, smile) on the head's front face.
+  function faceTexture() {
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const g = c.getContext('2d');
+    g.fillStyle = '#f0c290'; g.fillRect(0, 0, 32, 32);
+    g.fillStyle = '#3a2417'; g.fillRect(7, 11, 6, 1); g.fillRect(19, 11, 6, 1);   // brows
+    g.fillStyle = '#ffffff'; g.fillRect(7, 13, 6, 6); g.fillRect(19, 13, 6, 6);   // eye whites
+    g.fillStyle = '#6b4a2a'; g.fillRect(9, 14, 4, 4); g.fillRect(21, 14, 4, 4);   // irises
+    g.fillStyle = '#181014'; g.fillRect(10, 15, 2, 2); g.fillRect(22, 15, 2, 2);  // pupils
+    g.fillStyle = '#ffffff'; g.fillRect(10, 15, 1, 1); g.fillRect(22, 15, 1, 1);  // glints
+    g.fillStyle = 'rgba(232,120,120,0.55)'; g.fillRect(5, 21, 5, 3); g.fillRect(22, 21, 5, 3); // blush
+    g.strokeStyle = '#9a4636'; g.lineWidth = 1.4;                                 // smile
+    g.beginPath(); g.moveTo(12, 25); g.quadraticCurveTo(16, 28, 20, 25); g.stroke();
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter;
+    return tex;
+  }
+
+  // legs (jointed, with shoes) + arms (jointed, with hands)
+  const legL = limb(0.17, 0.7, 0.21, legs, -0.11, 0.7, 0, shoe, true);
+  const legR = limb(0.17, 0.7, 0.21, legs,  0.11, 0.7, 0, shoe, true);
+  part(0.46, 0.62, 0.26, dress, 0, 1.02, 0);          // bodice
+  part(0.58, 0.18, 0.34, dress, 0, 0.74, 0);          // skirt flare
+  part(0.5, 0.05, 0.3, trim, 0, 0.72, 0);             // hem trim
+  part(0.48, 0.05, 0.28, trim, 0, 1.31, 0);           // collar trim
+  const armL = limb(0.15, 0.56, 0.17, dress, -0.30, 1.3, 0, skin);
+  const armR = limb(0.15, 0.56, 0.17, dress,  0.30, 1.3, 0, skin);
+
+  // head: skin cube with the face on the +z (forward) face
+  const skinMat = mat(skin), faceMat = new THREE.MeshBasicMaterial({ map: faceTexture() });
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5),
+    [skinMat, skinMat, skinMat, skinMat, faceMat, skinMat]); // +z is index 4
+  head.position.set(0, 1.62, 0); group.add(head);
+  // hair framing the face: cap, back, bangs, side locks
+  part(0.54, 0.2, 0.54, hair, 0, 1.82, 0);            // cap
+  part(0.54, 0.46, 0.16, hair, 0, 1.55, -0.19);       // back
+  part(0.52, 0.13, 0.1, hair, 0, 1.8, 0.205);         // bangs
+  part(0.1, 0.42, 0.5, hair, -0.25, 1.58, 0);         // left lock
+  part(0.1, 0.42, 0.5, hair,  0.25, 1.58, 0);         // right lock
+
   group.visible = false;
   scene.add(group);
 
