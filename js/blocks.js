@@ -80,12 +80,26 @@ export function buildAtlas() {
     ctx.drawImage(canvas, srcTile * TILE, 0, TILE, rows, tile * TILE, 0, TILE, rows);
   }
 
-  speckle(T.GRASS_TOP, 106, 170, 64, 0.25);
-  speckle(T.DIRT, 134, 96, 67, 0.3);
-  speckle(T.STONE, 127, 127, 127, 0.22);
-  speckle(T.SAND, 219, 207, 163, 0.15);
-  speckle(T.LEAVES, 54, 116, 38, 0.5);
-  speckle(T.COBBLE, 110, 110, 112, 0.5);
+  // scatter a few accent pixels over a tile (authentic MC look = noisy but
+  // with distinct darker/lighter specks, not uniform static)
+  function specks(tile, count, colors) {
+    for (let i = 0; i < count; i++) {
+      ctx.fillStyle = colors[Math.floor(rand() * colors.length)];
+      ctx.fillRect(tile * TILE + Math.floor(rand() * TILE),
+                   Math.floor(rand() * TILE), 1, 1);
+    }
+  }
+
+  speckle(T.GRASS_TOP, 99, 156, 61, 0.18);
+  specks(T.GRASS_TOP, 26, ['rgba(122,182,76,0.8)', 'rgba(80,130,48,0.8)', 'rgba(110,170,68,0.7)']);
+  speckle(T.DIRT, 134, 96, 67, 0.28);
+  specks(T.DIRT, 14, ['rgba(102,72,50,0.7)', 'rgba(156,116,84,0.6)']);
+  speckle(T.STONE, 128, 128, 132, 0.16);
+  specks(T.STONE, 16, ['rgba(96,96,101,0.65)', 'rgba(150,150,156,0.5)', 'rgba(110,110,115,0.6)']);
+  speckle(T.SAND, 219, 207, 163, 0.13);
+  specks(T.SAND, 10, ['rgba(200,188,146,0.6)', 'rgba(232,222,182,0.6)']);
+  speckle(T.LEAVES, 50, 110, 36, 0.42);
+  specks(T.LEAVES, 30, ['rgba(38,86,26,0.8)', 'rgba(74,140,52,0.75)']);
   speckle(T.SNOW, 238, 242, 248, 0.06);
 
   speckle(T.GRASS_SIDE, 134, 96, 67, 0.3);
@@ -114,13 +128,21 @@ export function buildAtlas() {
   ctx.fillStyle = 'rgba(95,70,40,0.7)';
   for (let y = 3; y < TILE; y += 4) ctx.fillRect(T.PLANK * TILE, y, TILE, 1);
 
-  // Cobble: darker mortar cracks
-  ctx.strokeStyle = 'rgba(60,60,62,0.9)';
-  for (let i = 0; i < 5; i++) {
-    ctx.beginPath();
-    ctx.moveTo(T.COBBLE * TILE + rand() * TILE, rand() * TILE);
-    ctx.lineTo(T.COBBLE * TILE + rand() * TILE, rand() * TILE);
-    ctx.stroke();
+  // Cobblestone: clumps of rounded stones set in dark mortar (the MC look)
+  ctx.fillStyle = '#4a4a4e';                       // mortar base
+  ctx.fillRect(T.COBBLE * TILE, 0, TILE, TILE);
+  const stones = [[1, 1, 6, 6], [9, 1, 5, 4], [1, 9, 4, 6],
+                  [7, 8, 7, 4], [9, 13, 5, 2], [2, 7, 4, 1], [12, 6, 2, 5]];
+  for (const [x, y, w, h] of stones) {
+    const g = 96 + Math.floor(rand() * 52);
+    ctx.fillStyle = `rgb(${g},${g},${g + 3})`;
+    ctx.fillRect(T.COBBLE * TILE + x, y, w, h);
+    for (let i = 0; i < (w * h) / 3; i++) {        // texture within each stone
+      const s = g - 22 + Math.floor(rand() * 44);
+      ctx.fillStyle = `rgba(${s},${s},${s + 2},0.55)`;
+      ctx.fillRect(T.COBBLE * TILE + x + Math.floor(rand() * w),
+                   y + Math.floor(rand() * h), 1, 1);
+    }
   }
 
   // Water tile (used for icons; the world water uses its own animated texture)
