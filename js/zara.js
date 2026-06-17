@@ -59,6 +59,32 @@ export function createZara(scene, hooks = {}) {
   const pos = new THREE.Vector3();
   let vy = 0, active = false, state = 'follow', wanderT = null;
   let mineId = null, mineLeft = 0, mineCooldown = 0, animT = 0;
+  let lastPlayer = null;   // most recent player ref, for the game-state snapshot
+
+  // A snapshot of the world so her brain actually KNOWS what's going on —
+  // where Owner is, where she is, what she's doing, and what's around.
+  function gameContext() {
+    const ctx = { summoned: active, doing: active ? state : 'not summoned yet' };
+    const p = lastPlayer;
+    const base = (active ? pos : (p ? p.pos : pos));
+    if (p) ctx.owner_pos = [Math.round(p.pos.x), Math.round(p.pos.y), Math.round(p.pos.z)];
+    if (active) {
+      ctx.my_pos = [Math.round(pos.x), Math.round(pos.y), Math.round(pos.z)];
+      if (p) ctx.distance_to_owner = Math.round(Math.hypot(p.pos.x - pos.x, p.pos.z - pos.z));
+    }
+    const counts = {};
+    const ox = Math.floor(base.x), oy = Math.floor(base.y), oz = Math.floor(base.z);
+    for (let dx = -5; dx <= 5; dx++)
+      for (let dy = -2; dy <= 3; dy++)
+        for (let dz = -5; dz <= 5; dz++) {
+          const id = getBlock(ox + dx, oy + dy, oz + dz);
+          if (id && BLOCKS[id] && BLOCKS[id].name) {
+            const n = BLOCKS[id].name; counts[n] = (counts[n] || 0) + 1;
+          }
+        }
+    ctx.nearby = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([n]) => n);
+    return ctx;
+  }
 
   function spawn(player) {
     pos.set(player.pos.x + 1.5, player.pos.y + 0.5, player.pos.z + 1.5);
@@ -84,11 +110,11 @@ export function createZara(scene, hooks = {}) {
 
   // ── her real brain (the Zara LLM on the phone, via the tunnel) ──
   const BRAIN_URL = hooks.brainUrl || 'https://example.com/api/zara-game';
-  async function brainReply(text) {
+  async function brainReply(text, context) {
     try {
       const r = await fetch(BRAIN_URL, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text }),
+        body: JSON.stringify({ message: text, context }),
       });
       return await r.json();   // { reply, action, target }
     } catch (e) { return null; }
@@ -133,12 +159,13 @@ export function createZara(scene, hooks = {}) {
     if (!t) return;
     const fb = applyAction(t);   // instant keyword action (clear commands)
     say('…');                    // thinking — her real brain is answering
-    const res = await brainReply(text);
+    const res = await brainReply(text, gameContext());
     if (res && res.action) applyServerAction(res.action, res.target);  // LLM action wins
     say((res && res.reply) || fb || "(brain offline — I can still: follow · come · stop · mine wood)");
   }
 
   function update(dt, player) {
+    lastPlayer = player;        // keep a ref for the game-state snapshot
     if (!active) return;
     let tx = pos.x, tz = pos.z, moving = false;
 
