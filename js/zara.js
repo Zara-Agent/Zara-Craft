@@ -291,7 +291,7 @@ export function createZara(scene, hooks = {}) {
       }
     }
 
-    let tx = pos.x, tz = pos.z, moving = false;
+    let tx = pos.x, tz = pos.z, moving = false, climbing = false;
 
     if (state === 'follow' || state === 'come') {
       const dx = player.pos.x - pos.x, dz = player.pos.z - pos.z, d = Math.hypot(dx, dz);
@@ -365,12 +365,19 @@ export function createZara(scene, hooks = {}) {
       const nx = pos.x + dx / d * speed * dt, nz = pos.z + dz / d * speed * dt;
       const onGround = solidAt(pos.x, pos.y - 0.1, pos.z);
       const blocked = solidAt(nx, pos.y + 0.1, nz);
-      // Step up onto a 1-block ledge: solid ahead at foot, clear at head, and
-      // she's on the ground (not already mid-jump). vy = 7.8 → apex ≈ 1.4
-      // blocks, enough to actually clear a full block (the old 6.2 only made
-      // ~0.87 so she'd bonk and never climb).
-      if (blocked && onGround && vy < 1.0 && !solidAt(nx, pos.y + 1.2, nz)) {
+      const headBlocked = solidAt(nx, pos.y + 1.2, nz);
+      if (blocked && !headBlocked && onGround && vy < 1.0) {
+        // 1-block ledge: a quick hop (apex ≈ 1.4 blocks clears a full block).
         vy = 7.8;
+      } else if (blocked && headBlocked) {
+        // Taller wall: climb it like a ladder, but only if there's actually a
+        // standing spot up top within reach (a gap tall enough for her body),
+        // so she never claws endlessly at an unbroken cliff.
+        for (let dy = 2; dy <= 6; dy++) {
+          if (!solidAt(nx, pos.y + 0.1 + dy, nz) && !solidAt(nx, pos.y + 1.1 + dy, nz)) {
+            climbing = true; break;
+          }
+        }
       }
       if (!solidAt(nx, pos.y + 0.1, nz)) { pos.x = nx; pos.z = nz; }
       else if (!solidAt(nx, pos.y + 0.1, pos.z)) pos.x = nx;
@@ -378,8 +385,12 @@ export function createZara(scene, hooks = {}) {
       group.rotation.y = Math.atan2(dx, dz);
     }
 
-    // ---- gravity + ground snap ----
-    vy -= 22 * dt; pos.y += vy * dt;
+    // ---- gravity + ground snap (or a steady climb up a wall) ----
+    if (climbing) {
+      vy = 0; pos.y += 5.0 * dt;   // ascend the wall like a ladder
+    } else {
+      vy -= 22 * dt; pos.y += vy * dt;
+    }
     let guard = 0;
     while (solidAt(pos.x, pos.y, pos.z) && guard++ < 5) { pos.y = Math.ceil(pos.y + 1e-4); vy = 0; }
     if (pos.y < -40) pos.y = player.pos.y + 2; // safety: never fall out of world
