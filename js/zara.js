@@ -1,0 +1,163 @@
+// zara.js — Zara, your companion player.
+//
+// A player-shaped avatar (not a box dummy) that joins the world, follows you,
+// and takes simple chat commands. 100% local — no network, no API key. The
+// brain here is a small keyword state machine (follow / come / stop / wander /
+// mine <block>); the body (movement, gravity, step-hop, walk animation) is all
+// in this file. A future "smart" layer can just call zara.command(...) with
+// goals an LLM picks — the executor below stays the same.
+
+import * as THREE from 'three';
+import { getBlock, setBlock } from './world.js';
+import { BLOCKS, AIR } from './blocks.js';
+
+// block name -> id, so "mine wood/stone" works
+const BLOCK_BY_NAME = {};
+BLOCKS.forEach((b, i) => { if (b && b.name) BLOCK_BY_NAME[b.name.toLowerCase()] = i; });
+const ALIAS = { wood: 'log', tree: 'log', logs: 'log', rock: 'stone', stones: 'stone' };
+
+function solidAt(x, y, z) {
+  const id = getBlock(Math.floor(x), Math.floor(y), Math.floor(z));
+  return !!(id && id !== AIR && BLOCKS[id] && BLOCKS[id].solid);
+}
+
+export function createZara(scene, hooks = {}) {
+  const NAME = hooks.name || 'Zara';
+  const say = hooks.say || (() => {});
+
+  // ---- build a simple player-shaped avatar (head/torso/arms/legs) ----
+  const group = new THREE.Group();
+  const skin = 0xe9b48c, shirt = 0x7b5cff, pants = 0x33334d;
+  const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
+  const part = (w, h, d, c, x, y, z) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
+    m.position.set(x, y, z); group.add(m); return m;
+  };
+  const legL = part(0.22, 0.7, 0.25, pants, -0.12, 0.35, 0);
+  const legR = part(0.22, 0.7, 0.25, pants,  0.12, 0.35, 0);
+  part(0.5, 0.7, 0.28, shirt, 0, 1.05, 0);                 // torso
+  const armL = part(0.18, 0.6, 0.2, shirt, -0.34, 1.05, 0);
+  const armR = part(0.18, 0.6, 0.2, shirt,  0.34, 1.05, 0);
+  part(0.45, 0.45, 0.45, skin, 0, 1.65, 0);                // head
+  group.visible = false;
+  scene.add(group);
+
+  // floating name tag
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
+  const cx = cv.getContext('2d');
+  cx.fillStyle = 'rgba(20,12,34,0.6)'; cx.fillRect(0, 16, 256, 36);
+  cx.font = 'bold 30px sans-serif'; cx.textAlign = 'center';
+  cx.fillStyle = '#e7d7ff'; cx.fillText(NAME, 128, 44);
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(cv), depthTest: false, transparent: true }));
+  tag.scale.set(1.7, 0.42, 1); tag.position.y = 2.15; group.add(tag);
+
+  const pos = new THREE.Vector3();
+  let vy = 0, active = false, state = 'follow', wanderT = null;
+  let mineId = null, mineLeft = 0, mineCooldown = 0, animT = 0;
+
+  function spawn(player) {
+    pos.set(player.pos.x + 1.5, player.pos.y + 0.5, player.pos.z + 1.5);
+    vy = 0; active = true; group.visible = true; state = 'follow';
+    say("hey — I'm right here. say 'follow', 'come', 'stop', 'wander', or 'mine wood'.");
+  }
+  function despawn() { active = false; group.visible = false; say('catch you later 👋'); }
+  function toggle(player) { active ? despawn() : spawn(player); }
+
+  function findNearest(id, r = 7) {
+    let best = null, bd = 1e9;
+    const ox = Math.floor(pos.x), oy = Math.floor(pos.y), oz = Math.floor(pos.z);
+    for (let dx = -r; dx <= r; dx++)
+      for (let dy = -3; dy <= 4; dy++)
+        for (let dz = -r; dz <= r; dz++) {
+          if (getBlock(ox + dx, oy + dy, oz + dz) === id) {
+            const d = dx * dx + dy * dy + dz * dz;
+            if (d < bd) { bd = d; best = { x: ox + dx, y: oy + dy, z: oz + dz }; }
+          }
+        }
+    return best;
+  }
+
+  function command(text) {
+    const t = (text || '').toLowerCase().trim();
+    if (!t) return;
+    const mine = t.match(/(?:mine|dig|chop|get|gather)\s+([a-z]+)/);
+    if (mine) {
+      let name = ALIAS[mine[1]] || mine[1];
+      const id = BLOCK_BY_NAME[name];
+      if (!id) { say(`hmm, I don't know "${mine[1]}". try wood, stone, dirt, sand.`); return; }
+      mineId = id; mineLeft = 16; state = 'mine';
+      say(`on it — fetching some ${name} for you.`); return;
+    }
+    if (/\b(stop|stay|wait|halt)\b/.test(t)) { state = 'idle'; say('staying put.'); return; }
+    if (/\b(come|here)\b/.test(t)) { state = 'come'; say('coming!'); return; }
+    if (/\b(follow|with me|let'?s go)\b/.test(t)) { state = 'follow'; say('following you 🙂'); return; }
+    if (/\b(wander|explore|roam|look around)\b/.test(t)) { state = 'wander'; wanderT = null; say('exploring a bit…'); return; }
+    say("I can: follow · come · stop · wander · mine wood/stone/dirt/sand.");
+  }
+
+  function update(dt, player) {
+    if (!active) return;
+    let tx = pos.x, tz = pos.z, moving = false;
+
+    if (state === 'follow' || state === 'come') {
+      const dx = player.pos.x - pos.x, dz = player.pos.z - pos.z, d = Math.hypot(dx, dz);
+      const keep = state === 'come' ? 1.2 : 2.6;
+      if (d > keep) { tx = pos.x + dx / d; tz = pos.z + dz / d; moving = true; }
+      if (state === 'come' && d <= keep) state = 'follow';
+    } else if (state === 'mine') {
+      if (mineLeft <= 0) { state = 'follow'; say('got it! 🪓'); }
+      else {
+        const tgt = findNearest(mineId, 8);
+        if (!tgt) { say("can't find any nearby — come closer to some?"); state = 'follow'; }
+        else {
+          const dx = (tgt.x + 0.5) - pos.x, dz = (tgt.z + 0.5) - pos.z, d = Math.hypot(dx, dz);
+          if (d > 1.5) { tx = pos.x + dx / Math.max(d, 1e-3); tz = pos.z + dz / Math.max(d, 1e-3); moving = true; }
+          else if ((mineCooldown -= dt) <= 0) {
+            setBlock(tgt.x, tgt.y, tgt.z, AIR);
+            if (hooks.onBreak) hooks.onBreak(tgt.x, tgt.y, tgt.z, mineId);
+            mineLeft--; mineCooldown = 0.35;
+          }
+        }
+      }
+    } else if (state === 'wander') {
+      if (!wanderT || Math.random() < 0.008) {
+        const a = Math.random() * Math.PI * 2;
+        wanderT = { x: pos.x + Math.cos(a) * 5, z: pos.z + Math.sin(a) * 5 };
+      }
+      const dx = wanderT.x - pos.x, dz = wanderT.z - pos.z, d = Math.hypot(dx, dz);
+      if (d > 0.7) { tx = pos.x + dx / d; tz = pos.z + dz / d; moving = true; }
+    }
+
+    // ---- horizontal move with wall step-hop ----
+    const speed = 3.4;
+    if (moving) {
+      const dx = tx - pos.x, dz = tz - pos.z, d = Math.hypot(dx, dz) || 1;
+      const nx = pos.x + dx / d * speed * dt, nz = pos.z + dz / d * speed * dt;
+      const blocked = solidAt(nx, pos.y + 0.1, nz);
+      if (blocked && !solidAt(nx, pos.y + 1.2, nz) && solidAt(pos.x, pos.y - 0.1, pos.z) && Math.abs(vy) < 0.05) {
+        vy = 6.2; // hop a 1-block step
+      }
+      if (!solidAt(nx, pos.y + 0.1, nz)) { pos.x = nx; pos.z = nz; }
+      else if (!solidAt(nx, pos.y + 0.1, pos.z)) pos.x = nx;
+      else if (!solidAt(pos.x, pos.y + 0.1, nz)) pos.z = nz;
+      group.rotation.y = Math.atan2(dx, dz);
+    }
+
+    // ---- gravity + ground snap ----
+    vy -= 22 * dt; pos.y += vy * dt;
+    let guard = 0;
+    while (solidAt(pos.x, pos.y, pos.z) && guard++ < 5) { pos.y = Math.ceil(pos.y + 1e-4); vy = 0; }
+    if (pos.y < -40) pos.y = player.pos.y + 2; // safety: never fall out of world
+
+    // ---- walk animation ----
+    animT += dt * (moving ? 9 : 0);
+    const sw = Math.sin(animT) * 0.5;
+    legL.rotation.x = sw; legR.rotation.x = -sw;
+    armL.rotation.x = -sw * 0.8; armR.rotation.x = sw * 0.8;
+
+    group.position.set(pos.x, pos.y, pos.z);
+  }
+
+  return { update, toggle, command, say, get active() { return active; } };
+}
