@@ -26,7 +26,7 @@ import {
 import { createInventory, HOTBAR_SIZE } from './js/inventory.js';
 import { RECIPES, canCraft, craft } from './js/crafting.js';
 import { createMobs } from './js/mobs.js';
-import { createZara } from './js/zara.js?v=autonomy1';  // bump ?v= to bust the module cache on updates
+import { createZara } from './js/zara.js?v=abilities1';  // bump ?v= to bust the module cache on updates
 
 // ---------------------------------------------------------------------------
 // Saved state (position, hotbar, settings — block edits are saved in world.js)
@@ -522,6 +522,23 @@ const zara = createZara(scene, {
     try { playBlockSound(id, 'break'); } catch (e) {}
     giveDrop(id);                        // she hands what she mines to you
     ui.refreshHotbar();
+  },
+  onPlace: (x, y, z, id) => {            // build fx
+    try { particles.burst(x + 0.5, y + 0.5, z + 0.5, 0xccd2dc); } catch (e) {}
+    try { playBlockSound(id, 'place'); } catch (e) {}
+  },
+  // nearest mob within radius r of (x,z); hostileOnly filters to zombies
+  findMob: (x, z, r, hostileOnly) => {
+    let best = null, bd = r * r;
+    for (const m of mobs.mobs) {
+      if (hostileOnly && !m.hostile) continue;
+      const dx = m.pos.x - x, dz = m.pos.z - z, d = dx * dx + dz * dz;
+      if (d < bd) { bd = d; best = m; }
+    }
+    return best;
+  },
+  hitMob: (mob, fromX, fromZ, dmg) => {
+    try { return mobs.damageMob(mob, dmg, fromX, fromZ); } catch (e) { return false; }
   },
 });
 function openZaraChat() {

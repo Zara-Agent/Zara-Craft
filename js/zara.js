@@ -24,6 +24,9 @@ function solidAt(x, y, z) {
 export function createZara(scene, hooks = {}) {
   const NAME = hooks.name || 'Zara';
   const say = hooks.say || (() => {});
+  const findMob = hooks.findMob || (() => null);   // (x,z,r,hostileOnly) -> mob|null
+  const hitMob = hooks.hitMob || (() => false);    // (mob,fromX,fromZ,dmg) -> killed?
+  const onPlace = hooks.onPlace || (() => {});      // (x,y,z,id) for build fx
 
   // ---- build a simple player-shaped avatar (head/torso/arms/legs) ----
   const group = new THREE.Group();
@@ -64,6 +67,8 @@ export function createZara(scene, hooks = {}) {
   // actively commanding her.
   let clock = 0, lastCmdAt = -1e9, autoT = 5, lastSayT = -1e9;
   let autonomy = true, autoSummoned = false, dismissed = false;
+  let buildQueue = null, buildCd = 0;          // structure she's placing
+  let attackCd = 0, swingArm = 0;              // combat timing + arm-punch anim
 
   // A snapshot of the world so her brain actually KNOWS what's going on —
   // where Owner is, where she is, what she's doing, and what's around.
@@ -113,6 +118,14 @@ export function createZara(scene, hooks = {}) {
   }
   function pickAutonomousGoal() {
     const p = lastPlayer;
+    // threat check first — if a zombie is near her or you, she defends.
+    const threat = findMob(pos.x, pos.z, 14, true)
+      || (p && findMob(p.pos.x, p.pos.z, 12, true));
+    if (threat) {
+      state = 'fight';
+      sayMaybe(rnd(['incoming! 😤', 'I got this one', 'zombie — watch out!']), 0.75);
+      return;
+    }
     const dist = p ? Math.hypot(p.pos.x - pos.x, p.pos.z - pos.z) : 0;
     // is there something worth mining within reach?
     let resName = null, resId = null;
@@ -134,6 +147,39 @@ export function createZara(scene, hooks = {}) {
       state = 'follow';
       sayMaybe(rnd(['sticking with you 💜', 'right behind you']), 0.3);
     }
+  }
+
+  // ── building: lay out a structure as a queue of blocks she places over time ──
+  const MAT = () => BLOCK_BY_NAME['cobblestone'] || BLOCK_BY_NAME['stone'];
+  const WOOD = () => BLOCK_BY_NAME['planks'] || MAT();
+  const GLASS_ID = () => BLOCK_BY_NAME['glass'];
+  function planStructure(type) {
+    const ox = Math.floor(pos.x) + 1, oy = Math.floor(pos.y), oz = Math.floor(pos.z) + 1;
+    const M = MAT(), W = WOOD(), G = GLASS_ID();
+    const q = [];
+    if (/tower|pillar|column/.test(type)) {
+      for (let y = 0; y < 7; y++) q.push({ x: ox, y: oy + y, z: oz, id: M });
+    } else if (/wall|fence|barrier/.test(type)) {
+      for (let dx = 0; dx < 5; dx++) for (let y = 0; y < 3; y++) q.push({ x: ox + dx, y: oy + y, z: oz, id: M });
+    } else if (/bridge|path|road/.test(type)) {
+      for (let dz = 0; dz < 8; dz++) q.push({ x: ox, y: oy - 1, z: oz + dz, id: W });
+    } else { // house / hut / shelter / base — 5x5, 3 tall, doorway, windows, roof
+      const w = 5, h = 3;
+      for (let dx = 0; dx < w; dx++) for (let dz = 0; dz < w; dz++) {
+        const edge = dx === 0 || dz === 0 || dx === w - 1 || dz === w - 1;
+        if (edge) for (let y = 0; y < h; y++) {
+          if (dx === 2 && dz === 0 && y < 2) continue;           // doorway
+          if (y === 1 && (dx === 2 || dz === 2) && G) { q.push({ x: ox + dx, y: oy + y, z: oz + dz, id: G }); continue; }
+          q.push({ x: ox + dx, y: oy + y, z: oz + dz, id: W });
+        }
+      }
+      for (let dx = 0; dx < w; dx++) for (let dz = 0; dz < w; dz++) q.push({ x: ox + dx, y: oy + h, z: oz + dz, id: W });
+    }
+    return q;
+  }
+  function startBuild(type) {
+    buildQueue = planStructure(type || 'house');
+    buildCd = 0; state = 'build';
   }
 
   function findNearest(id, r = 7) {
@@ -175,6 +221,9 @@ export function createZara(scene, hooks = {}) {
       const id = BLOCK_BY_NAME[name];
       if (id) { mineId = id; mineLeft = 16; state = 'mine'; }
     }
+    else if (a === 'build') startBuild(target || 'house');
+    else if (a === 'fight') state = 'fight';
+    else if (a === 'guard') state = 'guard';
   }
 
   // Apply a game action from the text (sets state); returns a short fallback
@@ -193,6 +242,14 @@ export function createZara(scene, hooks = {}) {
     if (/\b(come|here)\b/.test(t)) { state = 'come'; return 'coming!'; }
     if (/\b(follow|with me|let'?s go)\b/.test(t)) { state = 'follow'; return 'following you.'; }
     if (/\b(wander|explore|roam|look around)\b/.test(t)) { state = 'wander'; wanderT = null; return 'exploring a bit.'; }
+    // build a structure
+    if (/\b(build|construct|make)\b/.test(t)) {
+      const s = t.match(/\b(tower|pillar|column|wall|fence|bridge|house|hut|shelter|cabin|home|base)\b/);
+      if (s) { startBuild(s[1]); return `on it — building a ${s[1]} 🏗️`; }
+    }
+    // combat
+    if (/\b(guard|protect|defend)\b/.test(t)) { state = 'guard'; return 'got your back 🛡️'; }
+    if (/\b(fight|attack|kill|slay)\b/.test(t)) { state = 'fight'; return 'on it — ⚔️'; }
     // autonomy toggles
     if (/\b(do your own thing|be autonomous|on your own|free roam|do whatever)\b/.test(t)) {
       autonomy = true; lastCmdAt = -1e9; autoT = 2; return 'okay — doing my own thing 💜';
@@ -256,6 +313,42 @@ export function createZara(scene, hooks = {}) {
           }
         }
       }
+    } else if (state === 'build') {
+      if (!buildQueue || buildQueue.length === 0) {
+        buildQueue = null; state = 'follow'; say('there we go — all built! 🏗️');
+      } else if ((buildCd -= dt) <= 0) {
+        const b = buildQueue.shift();
+        if (b && b.id) {
+          const cur = getBlock(b.x, b.y, b.z);
+          // only fill air (and never overwrite solid terrain — no griefing)
+          if (!cur || (BLOCKS[cur] && !BLOCKS[cur].solid)) {
+            setBlock(b.x, b.y, b.z, b.id);
+            onPlace(b.x, b.y, b.z, b.id);
+            swingArm = 0.18;
+          }
+        }
+        buildCd = 0.1;
+      }
+    } else if (state === 'fight' || state === 'guard') {
+      // guard sticks near you and only engages threats close to YOU; fight
+      // hunts the nearest hostile near HER.
+      const gx = state === 'guard' && player ? player.pos.x : pos.x;
+      const gz = state === 'guard' && player ? player.pos.z : pos.z;
+      const mob = findMob(gx, gz, state === 'guard' ? 13 : 18, true);
+      if (mob) {
+        const dx = mob.pos.x - pos.x, dz = mob.pos.z - pos.z, d = Math.hypot(dx, dz);
+        if (d > 1.6) { tx = pos.x + dx / Math.max(d, 1e-3); tz = pos.z + dz / Math.max(d, 1e-3); moving = true; }
+        else if ((attackCd -= dt) <= 0) {
+          attackCd = 0.55; swingArm = 0.25;
+          const killed = hitMob(mob, pos.x, pos.z, 5);
+          if (killed) sayMaybe(rnd(['got it! 💪', 'take that 😤', 'one down!']), 0.85);
+        }
+      } else if (state === 'fight') {
+        state = 'follow'; say('all clear 😤');
+      } else if (player) { // guard with no threat → trail you closely
+        const dx = player.pos.x - pos.x, dz = player.pos.z - pos.z, d = Math.hypot(dx, dz);
+        if (d > 3) { tx = pos.x + dx / d; tz = pos.z + dz / d; moving = true; }
+      }
     } else if (state === 'wander') {
       if (!wanderT || Math.random() < 0.008) {
         const a = Math.random() * Math.PI * 2;
@@ -291,6 +384,12 @@ export function createZara(scene, hooks = {}) {
     const sw = Math.sin(animT) * 0.5;
     legL.rotation.x = sw; legR.rotation.x = -sw;
     armL.rotation.x = -sw * 0.8; armR.rotation.x = sw * 0.8;
+
+    // ---- arm punch (attacking / placing): a quick forward chop ----
+    if (swingArm > 0) {
+      swingArm = Math.max(0, swingArm - dt);
+      armR.rotation.x = -2.2 * Math.sin((swingArm / 0.25) * Math.PI);
+    }
 
     group.position.set(pos.x, pos.y, pos.z);
   }
