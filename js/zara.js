@@ -57,24 +57,6 @@ export function createZara(scene, hooks = {}) {
     group.add(g); return g;
   }
 
-  // Face texture (eyes, brows, blush, smile) on the head's front face.
-  function faceTexture() {
-    const c = document.createElement('canvas'); c.width = c.height = 32;
-    const g = c.getContext('2d');
-    g.fillStyle = '#f0c290'; g.fillRect(0, 0, 32, 32);
-    g.fillStyle = '#3a2417'; g.fillRect(7, 11, 6, 1); g.fillRect(19, 11, 6, 1);   // brows
-    g.fillStyle = '#ffffff'; g.fillRect(7, 13, 6, 6); g.fillRect(19, 13, 6, 6);   // eye whites
-    g.fillStyle = '#6b4a2a'; g.fillRect(9, 14, 4, 4); g.fillRect(21, 14, 4, 4);   // irises
-    g.fillStyle = '#181014'; g.fillRect(10, 15, 2, 2); g.fillRect(22, 15, 2, 2);  // pupils
-    g.fillStyle = '#ffffff'; g.fillRect(10, 15, 1, 1); g.fillRect(22, 15, 1, 1);  // glints
-    g.fillStyle = 'rgba(232,120,120,0.55)'; g.fillRect(5, 21, 5, 3); g.fillRect(22, 21, 5, 3); // blush
-    g.strokeStyle = '#9a4636'; g.lineWidth = 1.4;                                 // smile
-    g.beginPath(); g.moveTo(12, 25); g.quadraticCurveTo(16, 28, 20, 25); g.stroke();
-    const tex = new THREE.CanvasTexture(c);
-    tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter;
-    return tex;
-  }
-
   // legs (jointed, with shoes) + arms (jointed, with hands)
   const legL = limb(0.17, 0.7, 0.21, legs, -0.11, 0.7, 0, shoe, true);
   const legR = limb(0.17, 0.7, 0.21, legs,  0.11, 0.7, 0, shoe, true);
@@ -85,11 +67,24 @@ export function createZara(scene, hooks = {}) {
   const armL = limb(0.15, 0.56, 0.17, dress, -0.30, 1.3, 0, skin);
   const armR = limb(0.15, 0.56, 0.17, dress,  0.30, 1.3, 0, skin);
 
-  // head: skin cube with the face on the +z (forward) face
-  const skinMat = mat(skin), faceMat = new THREE.MeshBasicMaterial({ map: faceTexture() });
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5),
-    [skinMat, skinMat, skinMat, skinMat, faceMat, skinMat]); // +z is index 4
-  head.position.set(0, 1.62, 0); group.add(head);
+  // head: plain skin cube; facial features are little 3D boxes on the front
+  // face (matches the blocky mobs and reads far cleaner than a flat texture).
+  part(0.5, 0.5, 0.5, skin, 0, 1.62, 0);
+  const FZ = 0.255;                                    // just proud of the front face (z=0.25)
+  part(0.1, 0.15, 0.02, 0xffffff, -0.105, 1.65, FZ);   // eye whites
+  part(0.1, 0.15, 0.02, 0xffffff,  0.105, 1.65, FZ);
+  part(0.075, 0.1, 0.02, 0x5b3a26, -0.105, 1.635, FZ + 0.012);  // irises
+  part(0.075, 0.1, 0.02, 0x5b3a26,  0.105, 1.635, FZ + 0.012);
+  part(0.04, 0.055, 0.02, 0x161018, -0.105, 1.625, FZ + 0.02);  // pupils
+  part(0.04, 0.055, 0.02, 0x161018,  0.105, 1.625, FZ + 0.02);
+  part(0.022, 0.03, 0.02, 0xffffff, -0.118, 1.655, FZ + 0.03);  // glints
+  part(0.022, 0.03, 0.02, 0xffffff,  0.092, 1.655, FZ + 0.03);
+  part(0.085, 0.05, 0.02, 0xe88a8a, -0.17, 1.55, FZ - 0.004);   // blush
+  part(0.085, 0.05, 0.02, 0xe88a8a,  0.17, 1.55, FZ - 0.004);
+  // a small upturned smile (centre dip + two raised corners)
+  part(0.05, 0.025, 0.02, 0x9a4636, 0, 1.5, FZ);
+  part(0.025, 0.03, 0.02, 0x9a4636, -0.05, 1.515, FZ);
+  part(0.025, 0.03, 0.02, 0x9a4636,  0.05, 1.515, FZ);
   // hair framing the face: cap, back, bangs, side locks
   part(0.54, 0.2, 0.54, hair, 0, 1.82, 0);            // cap
   part(0.54, 0.46, 0.16, hair, 0, 1.55, -0.19);       // back
