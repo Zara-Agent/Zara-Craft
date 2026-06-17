@@ -28,7 +28,11 @@ export function createZara(scene, hooks = {}) {
   // ---- build a simple player-shaped avatar (head/torso/arms/legs) ----
   const group = new THREE.Group();
   const skin = 0xe9b48c, shirt = 0x7b5cff, pants = 0x33334d;
-  const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
+  // MeshBasic (unlit) — the voxel engine renders blocks with a custom
+  // material and has no standard scene lights, so a Lambert/Standard avatar
+  // would shade to BLACK. Basic shows her true colours; we fake depth with a
+  // slightly darker tone per body part below.
+  const mat = (c) => new THREE.MeshBasicMaterial({ color: c });
   const part = (w, h, d, c, x, y, z) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
     m.position.set(x, y, z); group.add(m); return m;

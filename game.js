@@ -413,6 +413,11 @@ document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   if (!locked) keys = {};
   ui.syncOverlay(locked);
+  // Talking to Zara drops the lock on purpose — keep the click-to-play
+  // overlay hidden so the chat box stays usable.
+  if (typeof zaraChat !== 'undefined' && zaraChat && !zaraChat.classList.contains('hidden')) {
+    document.getElementById('overlay').classList.add('hidden');
+  }
 });
 
 document.addEventListener('mousemove', e => {
@@ -522,7 +527,7 @@ function openZaraChat() {
   zaraInput.value = '';
   setTimeout(() => zaraInput.focus(), 0);
 }
-function closeZaraChat() { zaraChat.classList.add('hidden'); zaraInput.value = ''; }
+function closeZaraChat() { zaraChat.classList.add('hidden'); zaraInput.value = ''; requestLock(); }
 if (zaraInput) zaraInput.addEventListener('keydown', e => {
   e.stopPropagation();
   if (e.code === 'Enter') { const v = zaraInput.value; closeZaraChat(); if (v.trim()) zara.command(v); }
