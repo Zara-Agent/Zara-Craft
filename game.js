@@ -26,7 +26,7 @@ import {
 import { createInventory, HOTBAR_SIZE } from './js/inventory.js';
 import { RECIPES, canCraft, craft } from './js/crafting.js';
 import { createMobs } from './js/mobs.js';
-import { createZara } from './js/zara.js?v=gamestate1';  // bump ?v= to bust the module cache on updates
+import { createZara } from './js/zara.js?v=autonomy1';  // bump ?v= to bust the module cache on updates
 
 // ---------------------------------------------------------------------------
 // Saved state (position, hotbar, settings — block edits are saved in world.js)

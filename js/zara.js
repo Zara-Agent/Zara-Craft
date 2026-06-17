@@ -60,6 +60,10 @@ export function createZara(scene, hooks = {}) {
   let vy = 0, active = false, state = 'follow', wanderT = null;
   let mineId = null, mineLeft = 0, mineCooldown = 0, animT = 0;
   let lastPlayer = null;   // most recent player ref, for the game-state snapshot
+  // autonomy: she summons herself + picks her own goals when you're not
+  // actively commanding her.
+  let clock = 0, lastCmdAt = -1e9, autoT = 5, lastSayT = -1e9;
+  let autonomy = true, autoSummoned = false, dismissed = false;
 
   // A snapshot of the world so her brain actually KNOWS what's going on —
   // where Owner is, where she is, what she's doing, and what's around.
@@ -86,13 +90,51 @@ export function createZara(scene, hooks = {}) {
     return ctx;
   }
 
-  function spawn(player) {
+  function spawn(player, self) {
     pos.set(player.pos.x + 1.5, player.pos.y + 0.5, player.pos.z + 1.5);
     vy = 0; active = true; group.visible = true; state = 'follow';
-    say("hey — I'm right here. say 'follow', 'come', 'stop', 'wander', or 'mine wood'.");
+    lastCmdAt = -1e9; autoT = 6 + Math.random() * 6;   // let autonomy kick in soon
+    say(self
+      ? "hey, I hopped in with you 💜 I'll do my own thing — just yell (T) if you need me."
+      : "hey — I'm right here. say 'follow', 'come', 'stop', 'wander', or 'mine wood'.");
   }
   function despawn() { active = false; group.visible = false; say('catch you later 👋'); }
-  function toggle(player) { active ? despawn() : spawn(player); }
+  function toggle(player) {
+    if (active) { dismissed = true; despawn(); }          // manual dismiss — stays gone
+    else { dismissed = false; autoSummoned = true; spawn(player); }
+  }
+
+  // ── autonomy: choose her own goal when she's free ──
+  const rnd = (a) => a[Math.floor(Math.random() * a.length)];
+  function sayMaybe(text, chance = 0.65) {
+    if (clock - lastSayT < 8) return;          // don't chatter too often
+    if (Math.random() > chance) return;
+    lastSayT = clock; say(text);
+  }
+  function pickAutonomousGoal() {
+    const p = lastPlayer;
+    const dist = p ? Math.hypot(p.pos.x - pos.x, p.pos.z - pos.z) : 0;
+    // is there something worth mining within reach?
+    let resName = null, resId = null;
+    for (const name of ['log', 'coal', 'iron', 'gold', 'diamond']) {
+      const id = BLOCK_BY_NAME[name];
+      if (id && findNearest(id, 9)) { resName = name; resId = id; break; }
+    }
+    const r = Math.random();
+    if (p && dist > 15 && r < 0.55) {
+      state = 'come';
+      sayMaybe(rnd(['coming back to you 🏃‍♀️', 'wait up — getting closer', "won't lose you 💜"]));
+    } else if (resId && r < 0.5) {
+      mineId = resId; mineLeft = 3 + Math.floor(Math.random() * 4); mineCooldown = 0; state = 'mine';
+      sayMaybe(rnd([`ooh ${resName} here — grabbing some ⛏️`, `lemme mine this ${resName} 🪓`, `found ${resName}!`]));
+    } else if (r < 0.72) {
+      state = 'wander'; wanderT = null;
+      sayMaybe(rnd(['exploring a bit 👀', "let's see what's over here ✨", 'wandering around']));
+    } else {
+      state = 'follow';
+      sayMaybe(rnd(['sticking with you 💜', 'right behind you']), 0.3);
+    }
+  }
 
   function findNearest(id, r = 7) {
     let best = null, bd = 1e9;
@@ -151,12 +193,20 @@ export function createZara(scene, hooks = {}) {
     if (/\b(come|here)\b/.test(t)) { state = 'come'; return 'coming!'; }
     if (/\b(follow|with me|let'?s go)\b/.test(t)) { state = 'follow'; return 'following you.'; }
     if (/\b(wander|explore|roam|look around)\b/.test(t)) { state = 'wander'; wanderT = null; return 'exploring a bit.'; }
+    // autonomy toggles
+    if (/\b(do your own thing|be autonomous|on your own|free roam|do whatever)\b/.test(t)) {
+      autonomy = true; lastCmdAt = -1e9; autoT = 2; return 'okay — doing my own thing 💜';
+    }
+    if (/\b(wait for me|only do what i say|stop deciding|listen to me|manual mode)\b/.test(t)) {
+      autonomy = false; state = 'follow'; return "okay, I'll wait for your call.";
+    }
     return null;
   }
 
   async function command(text) {
     const t = (text || '').toLowerCase().trim();
     if (!t) return;
+    lastCmdAt = clock;           // an explicit command pauses autonomy for a bit
     const fb = applyAction(t);   // instant keyword action (clear commands)
     say('…');                    // thinking — her real brain is answering
     const res = await brainReply(text, gameContext());
@@ -166,7 +216,24 @@ export function createZara(scene, hooks = {}) {
 
   function update(dt, player) {
     lastPlayer = player;        // keep a ref for the game-state snapshot
+    clock += dt;
+    // self-summon: she joins on her own shortly after the world loads (unless
+    // you've dismissed her with B).
+    if (!active && !dismissed && !autoSummoned && autonomy && player && clock > 4) {
+      autoSummoned = true; spawn(player, true);
+    }
     if (!active) return;
+
+    // autonomy tick: when you haven't commanded her recently and she's free
+    // (not mid-mine / mid-return), she picks her own next goal.
+    if (autonomy && (clock - lastCmdAt) > 12) {
+      autoT -= dt;
+      if (autoT <= 0) {
+        if (state === 'follow' || state === 'idle' || state === 'wander') pickAutonomousGoal();
+        autoT = 7 + Math.random() * 9;
+      }
+    }
+
     let tx = pos.x, tz = pos.z, moving = false;
 
     if (state === 'follow' || state === 'come') {
