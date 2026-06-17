@@ -115,6 +115,7 @@ export function createZara(scene, hooks = {}) {
   let autonomy = true, autoSummoned = false, dismissed = false;
   let buildQueue = null, buildCd = 0;          // structure she's placing
   let attackCd = 0, swingArm = 0;              // combat timing + arm-punch anim
+  let flying = false;                          // creative-style flight
 
   // A snapshot of the world so her brain actually KNOWS what's going on —
   // where Owner is, where she is, what she's doing, and what's around.
@@ -270,6 +271,8 @@ export function createZara(scene, hooks = {}) {
     else if (a === 'build') startBuild(target || 'house');
     else if (a === 'fight') state = 'fight';
     else if (a === 'guard') state = 'guard';
+    else if (a === 'fly') flying = true;
+    else if (a === 'land') flying = false;
   }
 
   // Apply a game action from the text (sets state); returns a short fallback
@@ -293,6 +296,9 @@ export function createZara(scene, hooks = {}) {
       const s = t.match(/\b(tower|pillar|column|wall|fence|bridge|house|hut|shelter|cabin|home|base)\b/);
       if (s) { startBuild(s[1]); return `on it — building a ${s[1]} 🏗️`; }
     }
+    // flight
+    if (/\b(fly|float|take off|fly up|lift off)\b/.test(t)) { flying = true; return 'wheee — flying! 🕊️'; }
+    if (/\b(land|come down|stop flying|touch down|get down)\b/.test(t)) { flying = false; return 'landing 🪂'; }
     // combat
     if (/\b(guard|protect|defend)\b/.test(t)) { state = 'guard'; return 'got your back 🛡️'; }
     if (/\b(fight|attack|kill|slay)\b/.test(t)) { state = 'fight'; return 'on it — ⚔️'; }
@@ -337,7 +343,7 @@ export function createZara(scene, hooks = {}) {
       }
     }
 
-    let tx = pos.x, tz = pos.z, moving = false, climbing = false;
+    let tx = pos.x, tz = pos.z, moving = false, climbing = false, flyY = null;
 
     if (state === 'follow' || state === 'come') {
       const dx = player.pos.x - pos.x, dz = player.pos.z - pos.z, d = Math.hypot(dx, dz);
@@ -404,6 +410,15 @@ export function createZara(scene, hooks = {}) {
       if (d > 0.7) { tx = pos.x + dx / d; tz = pos.z + dz / d; moving = true; }
     }
 
+    // ---- flight: match your height when flying, or auto-float up/down to
+    // reach you when you've flown well above/below her (so she follows you
+    // into the sky in creative) ----
+    if (player && (flying ||
+        ((state === 'follow' || state === 'come' || state === 'guard') &&
+         Math.abs(player.pos.y - pos.y) > 2.5))) {
+      flyY = player.pos.y;
+    }
+
     // ---- horizontal move with wall step-hop ----
     const speed = 3.4;
     if (moving) {
@@ -431,8 +446,13 @@ export function createZara(scene, hooks = {}) {
       group.rotation.y = Math.atan2(dx, dz);
     }
 
-    // ---- gravity + ground snap (or a steady climb up a wall) ----
-    if (climbing) {
+    // ---- vertical: fly to a target height, climb a wall, or fall ----
+    if (flying || flyY !== null) {
+      const ty = flyY !== null ? flyY : pos.y;        // hover if no target
+      const step = 7 * dt;
+      pos.y += Math.max(-step, Math.min(step, ty - pos.y));
+      vy = 0;
+    } else if (climbing) {
       vy = 0; pos.y += 5.0 * dt;   // ascend the wall like a ladder
     } else {
       vy -= 22 * dt; pos.y += vy * dt;

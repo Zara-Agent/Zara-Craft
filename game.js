@@ -26,7 +26,7 @@ import {
 import { createInventory, HOTBAR_SIZE } from './js/inventory.js';
 import { RECIPES, canCraft, craft } from './js/crafting.js';
 import { createMobs } from './js/mobs.js';
-import { createZara } from './js/zara.js?v=avatar2';  // bump ?v= to bust the module cache on updates
+import { createZara } from './js/zara.js?v=fly1';  // bump ?v= to bust the module cache on updates
 
 // ---------------------------------------------------------------------------
 // Saved state (position, hotbar, settings — block edits are saved in world.js)
@@ -797,8 +797,10 @@ let posTimer = 0;
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
+  const chatOpen = zaraChat && !zaraChat.classList.contains('hidden');
+  const sim = locked || chatOpen;   // the world stays live while the Zara chat is open
 
-  if (locked || net.active) timeOfDay = (timeOfDay + dt / DAY_LENGTH) % 1;
+  if (sim || net.active) timeOfDay = (timeOfDay + dt / DAY_LENGTH) % 1;
   if (locked) {
     const wasOnGround = player.onGround;
     const events = player.update(dt, keys);
@@ -852,11 +854,15 @@ function animate() {
       hurtOverlay.style.opacity = String(Math.max(0, parseFloat(hurtOverlay.style.opacity) - dt * 1.8));
     }
 
-    // Mobs hunt at night; they only act while you're in the world.
+  }
+
+  // Mobs + Zara keep living even while the Zara chat is open, so talking to
+  // her never freezes the game. (The player stays put — input is gated on
+  // `locked` above — but the world around you doesn't pause.)
+  if (sim) {
     const night = timeOfDay >= 0.5;
     mobs.update(dt, player, night, hurtPlayer);
     zara.update(dt, player);   // companion acts alongside you (no-op until summoned with B)
-
   }
 
   avatars.update(dt);
