@@ -301,6 +301,63 @@ export function createUI(opts) {
     }
   }
 
+  // ---- survival HUD: night indicator, banners, perks, game-over, Zara HP ----
+  const nightInd = document.getElementById('night-indicator');
+  const bannerEl = document.getElementById('banner');
+  const bannerTitle = bannerEl.querySelector('.b-title');
+  const bannerSub = bannerEl.querySelector('.b-sub');
+  const zaraHp = document.getElementById('zara-hp');
+  const zaraHpFill = zaraHp.querySelector('i');
+  const zaraHpText = zaraHp.querySelector('span');
+  const perkOverlay = document.getElementById('perk-overlay');
+  const perkRow = document.getElementById('perk-row');
+  const goOverlay = document.getElementById('gameover-overlay');
+  const goSub = document.getElementById('go-sub');
+  const goRestart = document.getElementById('go-restart');
+  let bannerTimer = null;
+
+  function banner(title, sub, color) {
+    bannerTitle.textContent = title;
+    bannerTitle.style.color = color || '#fff';
+    bannerSub.textContent = sub || '';
+    bannerEl.classList.add('show');
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => bannerEl.classList.remove('show'), 2600);
+  }
+  function setNightIndicator(text, isNight) {
+    if (!text) { nightInd.classList.add('hidden'); return; }
+    nightInd.classList.remove('hidden');
+    nightInd.classList.toggle('night', !!isNight);
+    nightInd.textContent = text;
+  }
+  function setZaraHp(hp, maxHp, visible, downState) {
+    zaraHp.style.display = visible ? 'block' : 'none';
+    if (!visible) return;
+    zaraHpFill.style.width = (Math.max(0, hp / maxHp) * 100) + '%';
+    zaraHp.classList.toggle('down', !!downState);
+    zaraHpText.textContent = downState ? 'Zara DOWN' : 'Zara ' + Math.ceil(hp) + '/' + maxHp;
+  }
+  function showPerks(choices, onPick) {
+    perkRow.innerHTML = '';
+    for (const p of choices) {
+      const card = document.createElement('div');
+      card.className = 'perk-card';
+      const name = document.createElement('div'); name.className = 'p-name'; name.textContent = p.name;
+      const desc = document.createElement('div'); desc.className = 'p-desc'; desc.textContent = p.desc;
+      card.appendChild(name); card.appendChild(desc);
+      card.addEventListener('click', () => { perkOverlay.classList.add('hidden'); onPick(p.id); });
+      perkRow.appendChild(card);
+    }
+    perkOverlay.classList.remove('hidden');
+  }
+  function perksOpen() { return !perkOverlay.classList.contains('hidden'); }
+  function showGameOver(night, onRestart) {
+    goSub.textContent = `You survived ${night} night${night === 1 ? '' : 's'}.`;
+    goOverlay.classList.remove('hidden');
+    goRestart.onclick = () => { goOverlay.classList.add('hidden'); onRestart(); };
+  }
+  function gameOverOpen() { return !goOverlay.classList.contains('hidden'); }
+
   // ---- wiring --------------------------------------------------------------
   invEl.addEventListener('click', e => { if (e.target === invEl) onBackdropClose(); });
   modeBtn.addEventListener('click', () => { returnCursor(); onToggleCreative(); afterChange(); });
@@ -315,6 +372,13 @@ export function createUI(opts) {
     refreshInventory: renderBody,
     setHealth,
     setHunger,
+    banner,
+    setNightIndicator,
+    setZaraHp,
+    showPerks,
+    perksOpen,
+    showGameOver,
+    gameOverOpen,
     inventoryOpen: () => invOpen,
     showInventory(show) {
       invOpen = show;

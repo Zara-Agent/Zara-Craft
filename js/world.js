@@ -22,6 +22,9 @@ export function biomeAt(wx, wz) {
   const m = fbm(moistNoise, wx * 0.0032 + 100, wz * 0.0032 - 100, 3, 2, 0.5);
   if (t < -0.22) return 'snowy';
   if (t > 0.26 && m < 0.05) return 'desert';
+  if (t > 0.1 && m < -0.05) return 'savanna';   // warm + dry grassland
+  if (t > 0.15 && m > 0.22) return 'jungle';    // hot + very wet, dense trees
+  if (m > 0.3) return 'swamp';                   // low + waterlogged, muddy
   if (m > 0.12) return 'forest';
   return 'plains';
 }
@@ -51,7 +54,8 @@ function topBlockFor(biome, h) {
   if (biome === 'desert') return B.SAND;
   if (h >= 62) return B.SNOW;
   if (h >= 56 || biome === 'snowy') return B.SNOWGRASS;
-  return B.GRASS;
+  if (biome === 'savanna') return B.DRYGRASS;
+  return B.GRASS; // plains/forest/jungle/swamp all use grass on top
 }
 
 export function treeAt(wx, wz) {
@@ -62,6 +66,9 @@ export function treeAt(wx, wz) {
   if (biome === 'forest') { p = 0.025; type = 'oak'; }
   else if (biome === 'plains') { p = 0.004; type = 'oak'; }
   else if (biome === 'snowy') { p = 0.012; type = 'spruce'; }
+  else if (biome === 'jungle') { p = 0.05; type = 'oak'; }   // dense canopy
+  else if (biome === 'savanna') { p = 0.006; type = 'oak'; } // sparse, open
+  else if (biome === 'swamp') { p = 0.012; type = 'oak'; }
   else return null;
   if (hash2(wx, wz) > p) return null;
   if (carvedAt(wx, h, wz, h)) return null;
@@ -84,7 +91,8 @@ export function genChunkData(cx, cz) {
       const h = heightAt(wx, wz);
       const biome = biomeAt(wx, wz);
       const top = topBlockFor(biome, h);
-      const under = biome === 'desert' || h <= SEA + 1 ? B.SAND : B.DIRT;
+      const under = (biome === 'desert' || h <= SEA + 1) ? B.SAND
+                  : biome === 'swamp' ? B.MUD : B.DIRT;
 
       for (let y = 0; y <= h; y++) {
         let id;
@@ -152,12 +160,18 @@ export function genChunkData(cx, cz) {
       const ground = data[blockIndex(lx, h, lz)];
       const biome = biomeAt(wx, wz);
 
-      if (ground === B.GRASS) {
+      if (ground === B.GRASS || ground === B.DRYGRASS) {
         const r1 = hash2(wx * 3 + 11, wz * 3 - 7);
         const r2 = hash2(wx - 99, wz + 77);
-        const tallP = biome === 'plains' ? 0.1 : 0.05;
-        if (r2 < 0.012) data[blockIndex(lx, h + 1, lz)] = B.ROSE;
-        else if (r2 < 0.024) data[blockIndex(lx, h + 1, lz)] = B.DANDELION;
+        let tallP = 0.05;
+        if (biome === 'plains') tallP = 0.1;
+        else if (biome === 'jungle') tallP = 0.22;   // lush undergrowth
+        else if (biome === 'savanna') tallP = 0.16;
+        else if (biome === 'swamp') tallP = 0.12;
+        if (biome === 'swamp' && r2 < 0.03) data[blockIndex(lx, h + 1, lz)] = B.MUSHROOM;
+        else if (biome === 'savanna' && r2 < 0.02) data[blockIndex(lx, h + 1, lz)] = B.DEADBUSH;
+        else if (biome !== 'savanna' && r2 < 0.012) data[blockIndex(lx, h + 1, lz)] = B.ROSE;
+        else if (biome !== 'savanna' && r2 < 0.024) data[blockIndex(lx, h + 1, lz)] = B.DANDELION;
         else if (r1 < tallP) data[blockIndex(lx, h + 1, lz)] = B.TALLGRASS;
       } else if (ground === B.SAND && biome === 'desert' && h > SEA + 2) {
         if (hash2(wx * 7 - 3, wz * 11 + 9) < 0.006) {
@@ -165,6 +179,8 @@ export function genChunkData(cx, cz) {
           for (let y = h + 1; y <= Math.min(h + ch, WORLD_H - 1); y++) {
             data[blockIndex(lx, y, lz)] = B.CACTUS;
           }
+        } else if (hash2(wx * 2 + 13, wz * 5 - 9) < 0.01) {
+          data[blockIndex(lx, h + 1, lz)] = B.DEADBUSH;
         }
       }
     }

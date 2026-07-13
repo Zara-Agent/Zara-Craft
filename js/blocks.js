@@ -9,8 +9,9 @@ export const T = {
   WATER: 10, GLASS: 11, SNOW: 12, SNOW_SIDE: 13, CACTUS_SIDE: 14,
   CACTUS_TOP: 15, FLOWER_RED: 16, FLOWER_YELLOW: 17, TALLGRASS: 18,
   COAL: 19, IRON: 20, GOLD: 21, DIAMOND: 22, BEDROCK: 23, BRICK: 24,
+  MUD: 25, DRYGRASS_TOP: 26, DRYGRASS_SIDE: 27, MUSHROOM: 28, DEADBUSH: 29,
 };
-export const NUM_TILES = 25;
+export const NUM_TILES = 30;
 
 export const AIR = 0;
 // tiles: [top, bottom, side]. IDs are stable — saved worlds depend on them.
@@ -21,7 +22,8 @@ export const BLOCKS = [
   { name: 'Stone',       tiles: [T.STONE, T.STONE, T.STONE],         solid: true,  transparent: false },
   { name: 'Sand',        tiles: [T.SAND, T.SAND, T.SAND],            solid: true,  transparent: false },
   { name: 'Log',         tiles: [T.LOG_TOP, T.LOG_TOP, T.LOG_SIDE],  solid: true,  transparent: false },
-  { name: 'Leaves',      tiles: [T.LEAVES, T.LEAVES, T.LEAVES],      solid: true,  transparent: false },
+  // transparent: the tile has alpha holes ("fancy leaves") — still solid to walk on
+  { name: 'Leaves',      tiles: [T.LEAVES, T.LEAVES, T.LEAVES],      solid: true,  transparent: true  },
   { name: 'Planks',      tiles: [T.PLANK, T.PLANK, T.PLANK],         solid: true,  transparent: false },
   { name: 'Cobblestone', tiles: [T.COBBLE, T.COBBLE, T.COBBLE],      solid: true,  transparent: false },
   { name: 'Glass',       tiles: [T.GLASS, T.GLASS, T.GLASS],         solid: true,  transparent: true  },
@@ -38,25 +40,47 @@ export const BLOCKS = [
   { name: 'Diamond Ore', tiles: [T.DIAMOND, T.DIAMOND, T.DIAMOND],   solid: true,  transparent: false },
   { name: 'Bedrock',     tiles: [T.BEDROCK, T.BEDROCK, T.BEDROCK],   solid: true,  transparent: false, unbreakable: true },
   { name: 'Bricks',      tiles: [T.BRICK, T.BRICK, T.BRICK],         solid: true,  transparent: false },
+  { name: 'Mud',         tiles: [T.MUD, T.MUD, T.MUD],               solid: true,  transparent: false },
+  { name: 'Savanna Grass', tiles: [T.DRYGRASS_TOP, T.DIRT, T.DRYGRASS_SIDE], solid: true, transparent: false },
+  { name: 'Mushroom',    tiles: [T.MUSHROOM, T.MUSHROOM, T.MUSHROOM],   solid: false, transparent: true, cross: true },
+  { name: 'Dead Bush',   tiles: [T.DEADBUSH, T.DEADBUSH, T.DEADBUSH],   solid: false, transparent: true, cross: true },
 ];
 
 export const B = {
   GRASS: 1, DIRT: 2, STONE: 3, SAND: 4, LOG: 5, LEAVES: 6, PLANK: 7, COBBLE: 8,
   GLASS: 9, WATER: 10, SNOWGRASS: 11, SNOW: 12, CACTUS: 13, ROSE: 14,
   DANDELION: 15, TALLGRASS: 16, COAL: 17, IRON: 18, GOLD: 19, DIAMOND: 20,
-  BEDROCK: 21, BRICK: 22,
+  BEDROCK: 21, BRICK: 22, MUD: 23, DRYGRASS: 24, MUSHROOM: 25, DEADBUSH: 26,
 };
 
 export const PLACEABLE = [
   B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.SAND, B.LOG, B.PLANK,
   B.LEAVES, B.GLASS, B.BRICK, B.SNOW, B.SNOWGRASS, B.CACTUS, B.COAL,
   B.IRON, B.GOLD, B.DIAMOND, B.WATER, B.ROSE, B.DANDELION, B.TALLGRASS,
+  B.MUD, B.DRYGRASS, B.MUSHROOM, B.DEADBUSH,
 ];
 export const DEFAULT_HOTBAR = [B.GRASS, B.DIRT, B.STONE, B.LOG, B.PLANK, B.COBBLE, B.GLASS, B.BRICK, B.SAND];
 
 // ---------------------------------------------------------------------------
 // Procedural texture atlas (one horizontal strip of 16x16 tiles)
+//
+// The GPU texture is a PADDED copy of that strip: each tile sits inside a
+// (TILE + 2*ATLAS_PAD) cell with its edge pixels extended into the gutter.
+// That makes mipmapping safe (no bleeding between tiles for the first few
+// mip levels), which kills the pixel-shimmer on distant terrain. The unpadded
+// strip canvas is still returned for the 2D icon/particle-color code.
 // ---------------------------------------------------------------------------
+export const ATLAS_PAD = 4;
+export const ATLAS_CELL = TILE + ATLAS_PAD * 2;
+
+// Inner UV bounds of a tile inside the padded atlas
+export function tileUV(tile) {
+  const w = NUM_TILES * ATLAS_CELL;
+  return [(tile * ATLAS_CELL + ATLAS_PAD) / w, (tile * ATLAS_CELL + ATLAS_PAD + TILE) / w];
+}
+export const TILE_V0 = ATLAS_PAD / ATLAS_CELL;
+export const TILE_V1 = (ATLAS_PAD + TILE) / ATLAS_CELL;
+
 export function buildAtlas() {
   const canvas = document.createElement('canvas');
   canvas.width = NUM_TILES * TILE;
@@ -100,6 +124,11 @@ export function buildAtlas() {
   specks(T.SAND, 10, ['rgba(200,188,146,0.6)', 'rgba(232,222,182,0.6)']);
   speckle(T.LEAVES, 50, 110, 36, 0.42);
   specks(T.LEAVES, 30, ['rgba(38,86,26,0.8)', 'rgba(74,140,52,0.75)']);
+  // punch a few see-through holes ("fancy leaves") — alphaTest cuts them out,
+  // so canopies read airy instead of solid green cubes
+  for (let i = 0; i < 16; i++) {
+    ctx.clearRect(T.LEAVES * TILE + Math.floor(rand() * TILE), Math.floor(rand() * TILE), 1, 1);
+  }
   speckle(T.SNOW, 238, 242, 248, 0.06);
 
   speckle(T.GRASS_SIDE, 134, 96, 67, 0.3);
@@ -222,10 +251,64 @@ export function buildAtlas() {
     for (let x = off; x < TILE; x += 8) ctx.fillRect(T.BRICK * TILE + x, y0, 1, 3);
   }
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestFilter;
-  texture.generateMipmaps = false;
+  // Mud (swamp floor): dark wet dirt with a few glossy specks
+  speckle(T.MUD, 74, 58, 44, 0.22);
+  specks(T.MUD, 18, ['rgba(52,40,30,0.7)', 'rgba(96,78,58,0.5)', 'rgba(40,52,40,0.4)']);
+
+  // Savanna dry grass: yellow-brown top + a dry fringe over the dirt side
+  speckle(T.DRYGRASS_TOP, 168, 156, 84, 0.16);
+  specks(T.DRYGRASS_TOP, 24, ['rgba(190,176,96,0.8)', 'rgba(140,124,64,0.8)', 'rgba(120,140,70,0.5)']);
+  speckle(T.DRYGRASS_SIDE, 134, 96, 67, 0.3);
+  topStrip(T.DRYGRASS_SIDE, T.DRYGRASS_TOP, 4);
+
+  // Mushroom (cross sprite): red cap with white spots on a pale stalk
+  ctx.clearRect(T.MUSHROOM * TILE, 0, TILE, TILE);
+  ctx.fillStyle = '#e8dfc8';                              // stalk
+  ctx.fillRect(T.MUSHROOM * TILE + 7, 8, 2, 7);
+  ctx.fillStyle = '#c0392b';                              // cap
+  ctx.fillRect(T.MUSHROOM * TILE + 3, 5, 10, 4);
+  ctx.fillRect(T.MUSHROOM * TILE + 4, 3, 8, 3);
+  ctx.fillStyle = '#f5efe0';                              // spots
+  ctx.fillRect(T.MUSHROOM * TILE + 5, 5, 1, 1);
+  ctx.fillRect(T.MUSHROOM * TILE + 9, 4, 1, 1);
+  ctx.fillRect(T.MUSHROOM * TILE + 11, 6, 1, 1);
+
+  // Dead bush (cross sprite): a few dry brown twigs
+  ctx.clearRect(T.DEADBUSH * TILE, 0, TILE, TILE);
+  ctx.strokeStyle = '#7a5a34';
+  ctx.lineWidth = 1;
+  for (const bx of [5, 8, 10]) {
+    ctx.beginPath();
+    ctx.moveTo(T.DEADBUSH * TILE + 8, TILE - 1);
+    ctx.lineTo(T.DEADBUSH * TILE + bx, 3 + (bx % 3) * 2);
+    ctx.stroke();
+  }
+
+  // Padded copy for the GPU: tile centered in its cell, edge pixels extended
+  // into the gutters so mipmap levels don't blend neighboring tiles together.
+  const padded = document.createElement('canvas');
+  padded.width = NUM_TILES * ATLAS_CELL;
+  padded.height = ATLAS_CELL;
+  const pctx = padded.getContext('2d');
+  pctx.imageSmoothingEnabled = false;
+  const P = ATLAS_PAD;
+  for (let t = 0; t < NUM_TILES; t++) {
+    const sx = t * TILE, dx = t * ATLAS_CELL + P;
+    pctx.drawImage(canvas, sx, 0, TILE, TILE, dx, P, TILE, TILE);              // center
+    pctx.drawImage(canvas, sx, 0, TILE, 1, dx, 0, TILE, P);                    // top edge
+    pctx.drawImage(canvas, sx, TILE - 1, TILE, 1, dx, P + TILE, TILE, P);      // bottom edge
+    pctx.drawImage(canvas, sx, 0, 1, TILE, dx - P, P, P, TILE);                // left edge
+    pctx.drawImage(canvas, sx + TILE - 1, 0, 1, TILE, dx + TILE, P, P, TILE);  // right edge
+    pctx.drawImage(canvas, sx, 0, 1, 1, dx - P, 0, P, P);                              // corners
+    pctx.drawImage(canvas, sx + TILE - 1, 0, 1, 1, dx + TILE, 0, P, P);
+    pctx.drawImage(canvas, sx, TILE - 1, 1, 1, dx - P, P + TILE, P, P);
+    pctx.drawImage(canvas, sx + TILE - 1, TILE - 1, 1, 1, dx + TILE, P + TILE, P, P);
+  }
+
+  const texture = new THREE.CanvasTexture(padded);
+  texture.magFilter = THREE.NearestFilter;                 // crisp pixels up close
+  texture.minFilter = THREE.NearestMipmapLinearFilter;     // smooth (no shimmer) far away
+  texture.generateMipmaps = true;
   texture.colorSpace = THREE.SRGBColorSpace;
   return { texture, canvas };
 }
@@ -249,8 +332,8 @@ export function buildWaterTexture() {
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestFilter;
-  texture.generateMipmaps = false;
+  texture.minFilter = THREE.NearestMipmapLinearFilter; // repeating tile: mips are bleed-safe
+  texture.generateMipmaps = true;
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }

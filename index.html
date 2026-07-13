@@ -210,6 +210,64 @@
     background: rgba(20,12,34,0.92); color: #fff; user-select: text;
   }
   #zarainput::placeholder { color: #9d86c0; }
+
+  /* ---- survival HUD ---- */
+  #night-indicator {
+    position: fixed; left: 50%; top: 10px; transform: translateX(-50%);
+    z-index: 6; font: 13px monospace; color: #fff; text-shadow: 1px 1px 0 #000;
+    background: rgba(10,15,30,0.5); padding: 4px 12px; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.15); pointer-events: none; white-space: nowrap;
+  }
+  #night-indicator.night { border-color: rgba(180,80,90,0.7); color: #ffd7d7; }
+  #night-indicator.hidden { display: none; }
+
+  /* big transient announcement (night falls / dawn / milestone) */
+  #banner {
+    position: fixed; left: 50%; top: 34%; transform: translate(-50%, -50%);
+    z-index: 12; text-align: center; pointer-events: none; opacity: 0;
+    transition: opacity 0.5s ease;
+  }
+  #banner.show { opacity: 1; }
+  #banner .b-title { font: bold 40px monospace; letter-spacing: 2px; text-shadow: 3px 3px 0 #000; }
+  #banner .b-sub { font: 16px monospace; color: #e6d4ff; text-shadow: 2px 2px 0 #000; margin-top: 4px; }
+
+  /* Zara health bar, sits just above her chat log */
+  #zara-hp {
+    position: fixed; left: 12px; bottom: 112px; z-index: 6; width: 150px; height: 12px;
+    background: rgba(0,0,0,0.55); border: 1px solid rgba(180,140,255,0.5); border-radius: 6px;
+    overflow: hidden; pointer-events: none; display: none;
+  }
+  #zara-hp > i { display: block; height: 100%; width: 100%; background: #b06cff; transition: width 0.2s; }
+  #zara-hp > span {
+    position: absolute; inset: 0; text-align: center; font: bold 9px monospace;
+    color: #fff; text-shadow: 1px 1px 0 #000; line-height: 12px;
+  }
+  #zara-hp.down > i { background: #6e1f1f; }
+
+  /* milestone perk picker + game-over: shared modal look */
+  .modal {
+    position: fixed; inset: 0; z-index: 14; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 18px;
+    background: rgba(8, 10, 22, 0.82); color: #fff; font-family: monospace; text-align: center;
+  }
+  .modal.hidden { display: none; }
+  .modal h2 { margin: 0; font-size: 30px; letter-spacing: 2px; text-shadow: 3px 3px 0 #000; }
+  .modal h2.win { color: #9be060; }
+  .modal .sub { color: #cfd8e3; font-size: 14px; margin-top: -8px; }
+  .perk-row { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; max-width: 640px; }
+  .perk-card {
+    width: 170px; padding: 16px 14px; cursor: pointer; border-radius: 10px;
+    background: rgba(30,24,48,0.9); border: 2px solid rgba(180,140,255,0.4);
+    transition: transform 0.1s, border-color 0.1s;
+  }
+  .perk-card:hover { transform: translateY(-4px); border-color: #d0b0ff; background: rgba(46,34,72,0.95); }
+  .perk-card .p-name { font: bold 16px monospace; color: #e7d7ff; margin-bottom: 8px; }
+  .perk-card .p-desc { font-size: 12px; color: #b9c2d0; line-height: 1.4; }
+  .modal .btn {
+    font: bold 15px monospace; padding: 10px 22px; border-radius: 6px; cursor: pointer;
+    border: 1px solid rgba(255,255,255,0.35); background: #2f5e1f; color: #fff;
+  }
+  .modal .btn:hover { background: #3d7a29; }
 </style>
 </head>
 <body>
@@ -218,9 +276,23 @@
   <div id="water-overlay"></div>
   <div id="hurt-overlay"></div>
   <div id="hud"></div>
+  <div id="night-indicator" class="hidden"></div>
+  <div id="banner"><div class="b-title"></div><div class="b-sub"></div></div>
   <canvas id="hunger" width="220" height="20"></canvas>
   <canvas id="hearts" width="220" height="20"></canvas>
+  <div id="zara-hp"><i></i><span></span></div>
   <div id="hotbar"></div>
+
+  <div id="perk-overlay" class="modal hidden">
+    <h2>Milestone!</h2>
+    <div class="sub">you survived — pick a reward</div>
+    <div class="perk-row" id="perk-row"></div>
+  </div>
+  <div id="gameover-overlay" class="modal hidden">
+    <h2 id="go-title">You Fell</h2>
+    <div class="sub" id="go-sub"></div>
+    <button class="btn" id="go-restart">▶ New Run</button>
+  </div>
 
   <div id="join-req" class="hidden">
     <span id="join-req-text"></span>

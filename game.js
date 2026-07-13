@@ -26,7 +26,8 @@ import {
 import { createInventory, HOTBAR_SIZE } from './js/inventory.js';
 import { RECIPES, canCraft, craft } from './js/crafting.js';
 import { createMobs } from './js/mobs.js';
-import { createZara } from './js/zara.js?v=fly1';  // bump ?v= to bust the module cache on updates
+import { createZara } from './js/zara.js?v=surv1';  // bump ?v= to bust the module cache on updates
+import { createSurvival } from './js/survival.js';
 
 // ---------------------------------------------------------------------------
 // Saved state (position, hotbar, settings — block edits are saved in world.js)
@@ -39,8 +40,43 @@ let RENDER_DIST = clamp(saved.rd || 5, 2, 10);
 let timeOfDay = typeof saved.t === 'number' ? saved.t : 0.05;
 let selected = clamp(saved.sel || 0, 0, 8);
 let creative = !!saved.creative;
-const MAX_HP = 20;
-let hp = typeof saved.hp === 'number' ? clamp(saved.hp, 0, MAX_HP) : MAX_HP;
+
+// ---------------------------------------------------------------------------
+// Survival director — endless survive-the-nights with Zara (see js/survival.js).
+// Hooks reference `ui`, `zara`, restartRun etc. which are defined further down;
+// that's fine, the hooks only fire at runtime once everything exists.
+// ---------------------------------------------------------------------------
+let paused = false;                     // a milestone / game-over modal freezes the sim
+let zaraDownT = 0, zaraReviveUsed = false;
+const director = createSurvival({
+  onNightStart(n) {
+    ui.banner('Night ' + n, 'survive till dawn', '#ff8a6a');
+    zaraReviveUsed = false; zaraDownT = 0;
+  },
+  onDawn(n) {
+    ui.banner('Dawn', 'survived night ' + n, '#ffdd88');
+    if (zara.isDown) zara.revive();
+    zaraReviveUsed = false;
+  },
+  onMilestone(n, choices) {
+    paused = true;
+    if (document.pointerLockElement) document.exitPointerLock();
+    ui.showPerks(choices, id => {
+      director.applyPerk(id);
+      hp = getMaxHp(); food = MAX_FOOD; updateHearts();   // full heal is the reward
+      if (zara.isDown) zara.revive();
+      paused = false; saveState(); requestLock();
+    });
+  },
+  onGameOver(n) {
+    paused = true;
+    if (document.pointerLockElement) document.exitPointerLock();
+    ui.showGameOver(n, restartRun);
+  },
+}, saved.survival);
+const getMaxHp = () => 20 + director.perks.maxHpBonus;
+
+let hp = typeof saved.hp === 'number' ? clamp(saved.hp, 0, getMaxHp()) : getMaxHp();
 let invulnT = 0;      // damage i-frames
 let regenT = 0;       // time since last hurt (drives slow regen)
 const MAX_FOOD = 20;
@@ -62,7 +98,8 @@ setMuted(!!saved.muted);
 // Renderer / scene / materials
 // ---------------------------------------------------------------------------
 const canvas = document.getElementById('game');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+// MSAA smooths the block edges; this scene is simple enough that it's cheap.
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 
@@ -77,6 +114,9 @@ scene.add(camera); // so the held block (a camera child) renders
 const atlas = buildAtlas();
 const waterTex = buildWaterTexture();
 const tileColors = computeTileColors(atlas.canvas);
+// A little anisotropy keeps ground textures sharp at grazing angles (cheap)
+atlas.texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+waterTex.anisotropy = atlas.texture.anisotropy;
 
 const materials = {
   // alphaTest cuts out glass interiors and plant sprites
@@ -206,8 +246,8 @@ const hurtOverlay = document.getElementById('hurt-overlay');
 let fallPeakY = null; // highest point of the current fall, for fall damage
 
 function hurtPlayer(amount, fromX, fromZ) {
-  if (creative || invulnT > 0 || hp <= 0) return;
-  hp = Math.max(0, hp - amount);
+  if (creative || invulnT > 0 || hp <= 0 || paused) return;
+  hp = Math.max(0, Math.round(hp - amount * director.perks.dmgTakenMul));
   invulnT = 0.5;
   regenT = 0;
   hurtOverlay.style.opacity = '0.45';
@@ -220,21 +260,31 @@ function hurtPlayer(amount, fromX, fromZ) {
     if (!player.flying) player.vel.y = 6;
   }
   updateHearts();
-  if (hp <= 0) respawn();
+  if (hp <= 0) director.gameOver();   // death ends the run (see restartRun)
 }
 
-function respawn() {
-  hp = MAX_HP;
+// Teleport the player to a safe standing spot at the last checkpoint.
+function respawnAtCheckpoint() {
   invulnT = 2.0;
   player.vel.set(0, 0, 0);
   player.flying = false;
-  // Respawn at the last checkpoint (the ground you were last safely standing
-  // on), not the world origin — so dying doesn't fling you across the map.
   const sx = Math.floor(spawnX), sz = Math.floor(spawnZ);
   player.pos.set(sx + 0.5, heightAtSafe(sx, sz), sz + 0.5);
   fallPeakY = null;
+}
+
+// Start a fresh run: reset perks/night, refill the player, clear the wave, put
+// Zara back on her feet, and drop back into the same world.
+function restartRun() {
+  director.reset();
+  hp = getMaxHp(); food = MAX_FOOD;
+  mobs.clear();
+  respawnAtCheckpoint();
+  if (zara.isDown) zara.revive();
+  paused = false; zaraDownT = 0; zaraReviveUsed = false;
   updateHearts();
   saveState();
+  requestLock();
 }
 
 function heightAtSafe(x, z) {
@@ -266,7 +316,7 @@ const ui = createUI({
   onBackdropClose: () => closeInventory(true),
 });
 function updateHearts() {
-  ui.setHealth(hp, MAX_HP, !creative);
+  ui.setHealth(hp, getMaxHp(), !creative);
   ui.setHunger(food, MAX_FOOD, !creative);
 }
 refreshHand();
@@ -517,6 +567,7 @@ function zaraSay(text) {
 const zara = createZara(scene, {
   name: 'Zara',
   say: zaraSay,
+  dmgMul: () => director.perks.zaraDmgMul,   // survival perk scales her hits
   onBreak: (x, y, z, id) => {
     try { particles.burst(x + 0.5, y + 0.5, z + 0.5, 0x9fd06a); } catch (e) {}
     try { playBlockSound(id, 'break'); } catch (e) {}
@@ -601,7 +652,7 @@ function updateMining(dt, hit) {
       mining.id !== hit.id || mining.held !== held) {
     mining = {
       x: hit.x, y: hit.y, z: hit.z, id: hit.id, held,
-      progress: 0, total: miningTime(hit.id, held), tickTimer: 0,
+      progress: 0, total: miningTime(hit.id, held) / director.perks.miningMul, tickTimer: 0,
     };
   }
   if (swingT <= 0) swingT = SWING; // keep swinging while held
@@ -760,6 +811,7 @@ function saveState() {
     hp,
     food,
     creative,
+    survival: director.serialize(),
     spawn: [Math.round(spawnX * 100) / 100, Math.round(spawnZ * 100) / 100],
     muted: isMuted(),
     t: Math.round(timeOfDay * 1000) / 1000,
@@ -781,6 +833,14 @@ window.addEventListener('beforeunload', () => {
   flushEdits();
 });
 
+// Dev hook: open with #shot (optionally #shot=0.97 to force a time of day) to
+// hide the start overlay for headless screenshots. Harmless in normal play.
+if (location.hash.startsWith('#shot')) {
+  document.getElementById('overlay').classList.add('hidden');
+  const forced = parseFloat(location.hash.split('=')[1]);
+  if (!Number.isNaN(forced)) timeOfDay = clamp(forced, 0, 0.999);
+}
+
 // ---------------------------------------------------------------------------
 // Main loop
 // ---------------------------------------------------------------------------
@@ -789,6 +849,7 @@ const waterOverlay = document.getElementById('water-overlay');
 const tint = new THREE.Color();
 const NIGHT_TINT = new THREE.Color(0.30, 0.34, 0.55);
 const WHITE = new THREE.Color(1, 1, 1);
+const WARM_TINT = new THREE.Color(1.0, 0.86, 0.70); // sunset/sunrise wash on the terrain
 const UNDERWATER = new THREE.Color(0x2a5cae);
 const clock = new THREE.Clock();
 let fpsTime = 0, fpsFrames = 0, fps = 0;
@@ -798,7 +859,9 @@ function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
   const chatOpen = zaraChat && !zaraChat.classList.contains('hidden');
-  const sim = locked || chatOpen;   // the world stays live while the Zara chat is open
+  // the world stays live while the Zara chat is open, but freezes for a
+  // milestone / game-over modal (paused)
+  const sim = (locked || chatOpen) && !paused;
 
   if (sim || net.active) timeOfDay = (timeOfDay + dt / DAY_LENGTH) % 1;
   if (locked) {
@@ -830,7 +893,7 @@ function animate() {
     if (invulnT > 0) invulnT -= dt;
     // Hunger: exertion drains it (sprinting costs more), then it starves you.
     if (!creative) {
-      foodDrainT += dt * (player.sprinting ? 2.2 : 1.0);
+      foodDrainT += dt * (player.sprinting ? 2.2 : 1.0) * director.perks.hungerMul;
       if (foodDrainT >= 16 && food > 0) {
         foodDrainT = 0; food = Math.max(0, food - 1); updateHearts();
       }
@@ -846,8 +909,9 @@ function animate() {
 
     regenT += dt;
     // Natural regen needs a reasonably full belly, and burns hunger to heal.
-    if (!creative && hp > 0 && hp < MAX_HP && food > 6 && regenT > 4) {
-      regenT = 2.5; hp = Math.min(MAX_HP, hp + 1);
+    // The 'regen' perk shortens the wait between heal ticks.
+    if (!creative && hp > 0 && hp < getMaxHp() && food > 6 && regenT > 4 / director.perks.regenMul) {
+      regenT = 2.5 / director.perks.regenMul; hp = Math.min(getMaxHp(), hp + 1);
       food = Math.max(0, food - 1); updateHearts();
     }
     if (parseFloat(hurtOverlay.style.opacity) > 0) {
@@ -860,9 +924,21 @@ function animate() {
   // her never freezes the game. (The player stays put — input is gated on
   // `locked` above — but the world around you doesn't pause.)
   if (sim) {
-    const night = timeOfDay >= 0.5;
-    mobs.update(dt, player, night, hurtPlayer);
+    director.update(dt, timeOfDay);   // detect dusk/dawn, fire waves + milestones
+    const zaraTarget = zara.active
+      ? { active: true, isDown: zara.isDown, pos: zara.pos, hurt: d => zara.hurt(d) }
+      : null;
+    mobs.update(dt, player, { threat: director.threat, zara: zaraTarget }, hurtPlayer);
     zara.update(dt, player);   // companion acts alongside you (no-op until summoned with B)
+
+    // Perk: once she's down, Zara gets back up on her own after a few seconds
+    // (once per night). Otherwise she waits for dawn or a milestone.
+    if (zara.isDown && director.perks.zaraAutoRevive && !zaraReviveUsed) {
+      zaraDownT += dt;
+      if (zaraDownT > 6) { zara.revive(); zaraReviveUsed = true; zaraDownT = 0; }
+    } else if (!zara.isDown) {
+      zaraDownT = 0;
+    }
   }
 
   avatars.update(dt);
@@ -921,8 +997,8 @@ function animate() {
   updateChunks();
 
   // Day/night lighting + fog
-  const { dayLight, sky } = skyCtl.update(dt, camera, timeOfDay);
   const underwater = eyeInWater();
+  const { dayLight, sky, glow } = skyCtl.update(dt, camera, timeOfDay, underwater);
   if (underwater) {
     bgColor.copy(UNDERWATER).multiplyScalar(0.3 + 0.7 * dayLight);
     scene.fog.near = 4;
@@ -934,11 +1010,13 @@ function animate() {
   }
   scene.fog.color.copy(bgColor);
   tint.lerpColors(NIGHT_TINT, WHITE, dayLight);
+  tint.lerp(WARM_TINT, glow * 0.45); // golden-hour wash at sunrise/sunset
   materials.opaque.color.copy(tint);
   materials.water.color.copy(tint);
   particles.material.color.copy(tint);
   waterOverlay.style.display = underwater ? 'block' : 'none';
   waterTex.offset.y -= dt * 0.025;
+  waterTex.offset.x = Math.sin(clock.elapsedTime * 0.5) * 0.04; // gentle lapping
 
   particles.update(dt);
 
@@ -983,6 +1061,19 @@ function animate() {
       (net.active
         ? `\nroom ${net.code}${net.hosting ? ' (hosting)' : ''} · ${avatars.count() + 1} players`
         : '');
+
+    // survival status line + Zara health
+    if (director.running) {
+      if (director.phase === 'night') {
+        ui.setNightIndicator('🌙 Night ' + (director.night + 1) + ' — survive!', true);
+      } else {
+        const secToNight = ((0.5 - timeOfDay + 1) % 1) * DAY_LENGTH;
+        ui.setNightIndicator('☀ Day ' + (director.night + 1) + ' · night in ' + Math.ceil(secToNight) + 's', false);
+      }
+    } else {
+      ui.setNightIndicator(null);
+    }
+    ui.setZaraHp(zara.hp, zara.maxHp, zara.active, zara.isDown);
   }
 
   renderer.render(scene, camera);

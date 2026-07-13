@@ -27,6 +27,7 @@ export function createZara(scene, hooks = {}) {
   const findMob = hooks.findMob || (() => null);   // (x,z,r,hostileOnly) -> mob|null
   const hitMob = hooks.hitMob || (() => false);    // (mob,fromX,fromZ,dmg) -> killed?
   const onPlace = hooks.onPlace || (() => {});      // (x,y,z,id) for build fx
+  const dmgMul = hooks.dmgMul || (() => 1);         // survival perk: her damage ×mult
 
   // ---- build a detailed player-shaped avatar (face, hair, dress, jointed
   // limbs with hands + shoes) ----
@@ -107,6 +108,10 @@ export function createZara(scene, hooks = {}) {
 
   const pos = new THREE.Vector3();
   let vy = 0, active = false, state = 'follow', wanderT = null;
+  // survival: she can take damage from mobs, drop, and be revived (at dawn, or
+  // instantly by a perk). While down she lies where she fell and does nothing.
+  const MAX_HP = 30;
+  let hp = MAX_HP, down = false;
   let mineId = null, mineLeft = 0, mineCooldown = 0, animT = 0;
   let lastPlayer = null;   // most recent player ref, for the game-state snapshot
   // autonomy: she summons herself + picks her own goals when you're not
@@ -145,12 +150,31 @@ export function createZara(scene, hooks = {}) {
   function spawn(player, self) {
     pos.set(player.pos.x + 1.5, player.pos.y + 0.5, player.pos.z + 1.5);
     vy = 0; active = true; group.visible = true; state = 'follow';
+    hp = MAX_HP; down = false; group.rotation.z = 0;
     lastCmdAt = -1e9; autoT = 6 + Math.random() * 6;   // let autonomy kick in soon
     say(self
       ? "hey, I hopped in with you 💜 I'll do my own thing — just yell (T) if you need me."
       : "hey — I'm right here. say 'follow', 'come', 'stop', 'wander', or 'mine wood'.");
   }
   function despawn() { active = false; group.visible = false; say('catch you later 👋'); }
+
+  // ── survival: taking hits, going down, getting revived ──
+  function hurt(dmg) {
+    if (!active || down) return;
+    hp = Math.max(0, hp - dmg);
+    if (hp <= 0) {
+      down = true; state = 'follow'; buildQueue = null;
+      group.rotation.z = Math.PI / 2;   // collapse / lie on her side
+      say(rnd(["ugh — I'm down! 😖 revive me!", "aah— they got me… hang on", "I'm hit! 💔 get me up!"]));
+    } else if (hp < MAX_HP * 0.35) {
+      sayMaybe(rnd(['getting rough over here 😣', "I'm hurt — cover me?"]), 0.5);
+    }
+  }
+  function revive() {
+    if (!active) return;
+    down = false; hp = MAX_HP; group.rotation.z = 0;
+    say(rnd(['back up! 💪', 'phew — thanks 💜', 'okay, back in it!']));
+  }
   function toggle(player) {
     if (active) { dismissed = true; despawn(); }          // manual dismiss — stays gone
     else { dismissed = false; autoSummoned = true; spawn(player); }
@@ -332,6 +356,7 @@ export function createZara(scene, hooks = {}) {
       autoSummoned = true; spawn(player, true);
     }
     if (!active) return;
+    if (down) { group.position.set(pos.x, pos.y, pos.z); return; } // lie still until revived
 
     // autonomy tick: when you haven't commanded her recently and she's free
     // (not mid-mine / mid-return), she picks her own next goal.
@@ -392,7 +417,7 @@ export function createZara(scene, hooks = {}) {
         if (d > 1.6) { tx = pos.x + dx / Math.max(d, 1e-3); tz = pos.z + dz / Math.max(d, 1e-3); moving = true; }
         else if ((attackCd -= dt) <= 0) {
           attackCd = 0.55; swingArm = 0.25;
-          const killed = hitMob(mob, pos.x, pos.z, 5);
+          const killed = hitMob(mob, pos.x, pos.z, 5 * dmgMul());
           if (killed) sayMaybe(rnd(['got it! 💪', 'take that 😤', 'one down!']), 0.85);
         }
       } else if (state === 'fight') {
@@ -476,5 +501,12 @@ export function createZara(scene, hooks = {}) {
     group.position.set(pos.x, pos.y, pos.z);
   }
 
-  return { update, toggle, command, say, get active() { return active; } };
+  return {
+    update, toggle, command, say, hurt, revive,
+    get active() { return active; },
+    get isDown() { return down; },
+    get hp() { return hp; },
+    get maxHp() { return MAX_HP; },
+    get pos() { return pos; },
+  };
 }

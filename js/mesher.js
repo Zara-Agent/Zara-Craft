@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CHUNK, WORLD_H } from './config.js';
-import { AIR, B, BLOCKS, NUM_TILES } from './blocks.js';
+import { AIR, B, BLOCKS, tileUV, TILE_V0, TILE_V1 } from './blocks.js';
 import { getBlock, blockIndex } from './world.js';
 
 const FACES = [
@@ -31,7 +31,6 @@ const FACE_AXIS = FACES.map(f => {
 
 const AO_CURVE = [0.42, 0.62, 0.82, 1.0];
 const WATER_TOP = 0.875;
-const EPS = 0.02 / NUM_TILES;
 
 // tiles: [top, bottom, side]; FACES index 3 is top, 2 is bottom
 function tileForFace(block, faceIndex) {
@@ -59,12 +58,12 @@ const CROSS_QUADS = [
 const CROSS_UV = [[0, 0], [1, 0], [0, 1], [1, 1]];
 
 function pushCross(buf, lx, y, lz, tile) {
-  const u0 = tile / NUM_TILES + EPS, u1 = (tile + 1) / NUM_TILES - EPS;
+  const [u0, u1] = tileUV(tile);
   for (const quad of CROSS_QUADS) {
     const start = buf.pos.length / 3;
     for (let i = 0; i < 4; i++) {
       buf.pos.push(lx + quad[i][0], y + quad[i][1], lz + quad[i][2]);
-      buf.uv.push(CROSS_UV[i][0] ? u1 : u0, CROSS_UV[i][1] ? 0.98 : 0.02);
+      buf.uv.push(CROSS_UV[i][0] ? u1 : u0, CROSS_UV[i][1] ? TILE_V1 : TILE_V0);
       buf.col.push(0.9, 0.9, 0.9);
     }
     buf.idx.push(start, start + 1, start + 2, start + 2, start + 1, start + 3);
@@ -140,7 +139,7 @@ export function buildChunkMesh(c, scene, materials) {
           }
 
           const tile = tileForFace(block, f);
-          const u0 = tile / NUM_TILES + EPS, u1 = (tile + 1) / NUM_TILES - EPS;
+          const [u0, u1] = tileUV(tile);
           for (let ci = 0; ci < 4; ci++) {
             const corner = face.corners[ci];
             let cy = corner.pos[1];
@@ -149,7 +148,7 @@ export function buildChunkMesh(c, scene, materials) {
             if (isWater) {
               target.uv.push(corner.uv[0], corner.uv[1]);
             } else {
-              target.uv.push(corner.uv[0] ? u1 : u0, corner.uv[1] ? 0.98 : 0.02);
+              target.uv.push(corner.uv[0] ? u1 : u0, corner.uv[1] ? TILE_V1 : TILE_V0);
             }
             const b = face.shade * AO_CURVE[ao[ci]];
             target.col.push(b, b, b);
@@ -207,12 +206,12 @@ export function makeBlockGeometry(id) {
   const uv = geo.getAttribute('uv');
   const colors = new Float32Array(uv.count * 3);
   for (let face = 0; face < 6; face++) {
-    const tile = faceTiles[face];
+    const [u0, u1] = tileUV(faceTiles[face]);
     for (let v = 0; v < 4; v++) {
       const i = face * 4 + v;
       uv.setXY(i,
-        (tile + 0.02 + uv.getX(i) * 0.96) / NUM_TILES,
-        0.02 + uv.getY(i) * 0.96
+        u0 + uv.getX(i) * (u1 - u0),
+        TILE_V0 + uv.getY(i) * (TILE_V1 - TILE_V0)
       );
       colors[i * 3] = colors[i * 3 + 1] = colors[i * 3 + 2] = faceShades[face];
     }
