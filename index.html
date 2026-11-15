@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>zara-craft</title>
 <style>
   html, body { margin: 0; padding: 0; overflow: hidden; height: 100%; background: #000; }
@@ -35,6 +35,11 @@
   .slot .key {
     position: absolute; left: 3px; top: 1px; color: #fff; font: bold 11px monospace;
     text-shadow: 1px 1px 0 #000;
+  }
+  /* Narrow screens (phone portrait): shrink slots so all 9 fit on-screen. */
+  @media (max-width: 520px) {
+    .slot { width: 36px; height: 36px; }
+    #hotbar { gap: 3px; padding: 3px; }
   }
 
   #overlay {

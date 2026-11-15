@@ -82,14 +82,25 @@ export function createPlayer() {
     const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
     const right = new THREE.Vector3(-forward.z, 0, forward.x);
     const move = new THREE.Vector3();
-    if (keys['KeyW']) move.add(forward);
-    if (keys['KeyS']) move.sub(forward);
-    if (keys['KeyD']) move.add(right);
-    if (keys['KeyA']) move.sub(right);
-    if (move.lengthSq() > 0) move.normalize();
+    // Analog input (touch joystick): player.moveVec = {x: strafe, y: forward}
+    // with magnitude ≤ 1 — walk speed scales with the tilt. Falls back to
+    // digital WASD when unset.
+    const mv = player.moveVec;
+    if (mv && (mv.x || mv.y)) {
+      move.addScaledVector(forward, mv.y);
+      move.addScaledVector(right, mv.x);
+      if (move.length() > 1) move.normalize();
+    } else {
+      if (keys['KeyW']) move.add(forward);
+      if (keys['KeyS']) move.sub(forward);
+      if (keys['KeyD']) move.add(right);
+      if (keys['KeyA']) move.sub(right);
+      if (move.lengthSq() > 0) move.normalize();
+    }
 
     player.sneaking = !player.flying && (keys['ShiftLeft'] || keys['ShiftRight']);
-    if (!keys['KeyW'] || player.sneaking) player.sprinting = false;
+    const forwardHeld = keys['KeyW'] || (mv && mv.y > 0.5);
+    if (!forwardHeld || player.sneaking) player.sprinting = false;
 
     const swimming = player.inWater() && !player.flying;
     let speed = player.flying ? FLY_SPEED : WALK_SPEED;

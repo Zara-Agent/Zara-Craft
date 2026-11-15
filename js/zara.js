@@ -32,8 +32,9 @@ export function createZara(scene, hooks = {}) {
   // ---- build a detailed player-shaped avatar (face, hair, dress, jointed
   // limbs with hands + shoes) ----
   const group = new THREE.Group();
-  const skin = 0xf0c290, hair = 0x3a2a1e, dress = 0x7b5cff,
-        trim = 0xa593ff, legs = 0x33334d, shoe = 0x20202e;
+  // Outfit: teal shirt + denim jeans (Owner: no purple, shirt not a dress).
+  const skin = 0xf0c290, hair = 0x3a2a1e, shirt = 0x2f9e8f,
+        trim = 0xf2f3f5, legs = 0x3b4c70, shoe = 0x20202e;
   // MeshBasic (unlit) — the voxel engine has no standard scene lights, so a
   // Lambert/Standard avatar would shade to BLACK. Basic shows true colours.
   const mat = (c) => new THREE.MeshBasicMaterial({ color: c });
@@ -61,37 +62,46 @@ export function createZara(scene, hooks = {}) {
   // legs (jointed, with shoes) + arms (jointed, with hands)
   const legL = limb(0.17, 0.7, 0.21, legs, -0.11, 0.7, 0, shoe, true);
   const legR = limb(0.17, 0.7, 0.21, legs,  0.11, 0.7, 0, shoe, true);
-  part(0.46, 0.62, 0.26, dress, 0, 1.02, 0);          // bodice
-  part(0.58, 0.18, 0.34, dress, 0, 0.74, 0);          // skirt flare
-  part(0.5, 0.05, 0.3, trim, 0, 0.72, 0);             // hem trim
-  part(0.48, 0.05, 0.28, trim, 0, 1.31, 0);           // collar trim
-  const armL = limb(0.15, 0.56, 0.17, dress, -0.30, 1.3, 0, skin);
-  const armR = limb(0.15, 0.56, 0.17, dress,  0.30, 1.3, 0, skin);
+  part(0.46, 0.62, 0.26, shirt, 0, 1.02, 0);          // shirt torso
+  part(0.48, 0.05, 0.28, trim, 0, 1.31, 0);           // white collar
+  const armL = limb(0.15, 0.56, 0.17, shirt, -0.30, 1.3, 0, skin);
+  const armR = limb(0.15, 0.56, 0.17, shirt,  0.30, 1.3, 0, skin);
 
   // head: plain skin cube; facial features are little 3D boxes on the front
   // face (matches the blocky mobs and reads far cleaner than a flat texture).
+  // Sized to read from 2-4 blocks away: BIG violet eyes (her brand colour),
+  // side-swept bangs, slim side locks, ponytail — not the old hair-helmet.
   part(0.5, 0.5, 0.5, skin, 0, 1.62, 0);
   const FZ = 0.255;                                    // just proud of the front face (z=0.25)
-  part(0.1, 0.15, 0.02, 0xffffff, -0.105, 1.65, FZ);   // eye whites
-  part(0.1, 0.15, 0.02, 0xffffff,  0.105, 1.65, FZ);
-  part(0.075, 0.1, 0.02, 0x5b3a26, -0.105, 1.635, FZ + 0.012);  // irises
-  part(0.075, 0.1, 0.02, 0x5b3a26,  0.105, 1.635, FZ + 0.012);
-  part(0.04, 0.055, 0.02, 0x161018, -0.105, 1.625, FZ + 0.02);  // pupils
-  part(0.04, 0.055, 0.02, 0x161018,  0.105, 1.625, FZ + 0.02);
-  part(0.022, 0.03, 0.02, 0xffffff, -0.118, 1.655, FZ + 0.03);  // glints
-  part(0.022, 0.03, 0.02, 0xffffff,  0.092, 1.655, FZ + 0.03);
-  part(0.085, 0.05, 0.02, 0xe88a8a, -0.17, 1.55, FZ - 0.004);   // blush
-  part(0.085, 0.05, 0.02, 0xe88a8a,  0.17, 1.55, FZ - 0.004);
-  // a small upturned smile (centre dip + two raised corners)
-  part(0.05, 0.025, 0.02, 0x9a4636, 0, 1.5, FZ);
-  part(0.025, 0.03, 0.02, 0x9a4636, -0.05, 1.515, FZ);
-  part(0.025, 0.03, 0.02, 0x9a4636,  0.05, 1.515, FZ);
-  // hair framing the face: cap, back, bangs, side locks
-  part(0.54, 0.2, 0.54, hair, 0, 1.82, 0);            // cap
-  part(0.54, 0.46, 0.16, hair, 0, 1.55, -0.19);       // back
-  part(0.52, 0.13, 0.1, hair, 0, 1.8, 0.205);         // bangs
-  part(0.1, 0.42, 0.5, hair, -0.25, 1.58, 0);         // left lock
-  part(0.1, 0.42, 0.5, hair,  0.25, 1.58, 0);         // right lock
+  const iris = 0x7a4a22, lash = 0x2c1f16;   // warm amber-brown (Owner: no purple)
+  part(0.13, 0.17, 0.02, 0xffffff, -0.11, 1.655, FZ);  // eye whites
+  part(0.13, 0.17, 0.02, 0xffffff,  0.11, 1.655, FZ);
+  part(0.09, 0.12, 0.02, iris, -0.105, 1.645, FZ + 0.012);      // violet irises
+  part(0.09, 0.12, 0.02, iris,  0.115, 1.645, FZ + 0.012);
+  part(0.045, 0.065, 0.02, 0x1a1322, -0.105, 1.64, FZ + 0.02);  // pupils
+  part(0.045, 0.065, 0.02, 0x1a1322,  0.115, 1.64, FZ + 0.02);
+  part(0.032, 0.04, 0.02, 0xffffff, -0.13, 1.685, FZ + 0.028);  // glints (upper-left)
+  part(0.032, 0.04, 0.02, 0xffffff,  0.09, 1.685, FZ + 0.028);
+  part(0.14, 0.022, 0.02, lash, -0.11, 1.75, FZ + 0.006);       // lash lines
+  part(0.14, 0.022, 0.02, lash,  0.11, 1.75, FZ + 0.006);
+  part(0.04, 0.05, 0.02, 0xe3b489, 0, 1.565, FZ - 0.002);       // tiny nose
+  part(0.06, 0.035, 0.02, 0xf2a6a0, -0.16, 1.56, FZ - 0.004);   // soft blush
+  part(0.06, 0.035, 0.02, 0xf2a6a0,  0.16, 1.56, FZ - 0.004);
+  // a wide, warm upturned smile (centre bar + raised corners)
+  part(0.12, 0.03, 0.02, 0xb4453a, 0, 1.475, FZ);
+  part(0.032, 0.04, 0.02, 0xb4453a, -0.075, 1.49, FZ);
+  part(0.032, 0.04, 0.02, 0xb4453a,  0.075, 1.49, FZ);
+  // hair: cap + back, side-swept bangs (two steps), slim side locks that stay
+  // off her cheeks, and a ponytail with a purple tie
+  part(0.56, 0.18, 0.56, hair, 0, 1.845, 0);           // cap
+  part(0.56, 0.44, 0.14, hair, 0, 1.58, -0.21);        // back
+  part(0.54, 0.09, 0.1, hair, 0, 1.835, 0.21);         // bangs top strip
+  part(0.30, 0.07, 0.1, hair, -0.12, 1.775, 0.21);     // side-swept step (left-heavy)
+  part(0.12, 0.055, 0.1, hair, 0.21, 1.78, 0.21);      // small right step
+  part(0.08, 0.46, 0.34, hair, -0.27, 1.60, -0.03);    // left lock (slim, off the face)
+  part(0.08, 0.46, 0.34, hair,  0.27, 1.60, -0.03);    // right lock
+  part(0.15, 0.34, 0.15, hair, 0, 1.56, -0.34);        // ponytail
+  part(0.17, 0.06, 0.17, 0xc9524a, 0, 1.71, -0.34);    // coral-red hair tie
 
   group.visible = false;
   scene.add(group);

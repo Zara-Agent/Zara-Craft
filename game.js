@@ -26,8 +26,9 @@ import {
 import { createInventory, HOTBAR_SIZE } from './js/inventory.js';
 import { RECIPES, canCraft, craft } from './js/crafting.js';
 import { createMobs } from './js/mobs.js';
-import { createZara } from './js/zara.js?v=surv1';  // bump ?v= to bust the module cache on updates
+import { createZara } from './js/zara.js?v=face4';  // bump ?v= to bust the module cache on updates
 import { createSurvival } from './js/survival.js';
+import { initTouch, touchWanted } from './js/touch.js';
 
 // ---------------------------------------------------------------------------
 // Saved state (position, hotbar, settings — block edits are saved in world.js)
@@ -228,6 +229,9 @@ let checkpointTimer = 0;
 
 let keys = {};
 let locked = false;
+// Touch mode plays without pointer lock: touchPlay is the phone's version of
+// `locked` — set when the start overlay is tapped, never by pointerlockchange.
+let touchPlay = false;
 let bobPhase = 0;
 let lastWTap = 0;
 
@@ -330,12 +334,12 @@ function openInventory() {
   keys = {};
   ui.showInventory(true);
   if (locked) document.exitPointerLock();
-  ui.syncOverlay(locked);
+  ui.syncOverlay(locked || touchPlay);
 }
 function closeInventory(relock) {
   ui.showInventory(false);
-  if (relock) requestLock();
-  ui.syncOverlay(locked);
+  if (relock && !touchPlay) requestLock();
+  ui.syncOverlay(locked || touchPlay);
 }
 
 // ---------------------------------------------------------------------------
@@ -462,12 +466,17 @@ mpJoinBtn.addEventListener('click', () => {
 document.getElementById('overlay').addEventListener('click', e => {
   if (e.target.closest && e.target.closest('.mp')) return; // multiplayer panel
   ensureAudio();
+  if (touchWanted()) {          // phones: no pointer lock, just start playing
+    touchPlay = true;
+    ui.syncOverlay(true);
+    return;
+  }
   requestLock();
 });
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   if (!locked) keys = {};
-  ui.syncOverlay(locked);
+  ui.syncOverlay(locked || touchPlay);
   // Talking to Zara drops the lock on purpose — keep the click-to-play
   // overlay hidden so the chat box stays usable.
   if (typeof zaraChat !== 'undefined' && zaraChat && !zaraChat.classList.contains('hidden')) {
@@ -668,13 +677,13 @@ function updateMining(dt, hit) {
   }
 }
 
-document.addEventListener('mousedown', e => {
-  if (!locked) return;
+// Shared by mouse (button 0/2) and the touch buttons (mine/place): the whole
+// attack-or-mine and eat-or-place behaviours, aimed from the screen centre.
+function primaryDown() {
   ensureAudio();
   swingT = SWING;
   const hit = raycast(camera.position, getLookDir(), REACH);
-
-  if (e.button === 0) {
+  {
     // Attack a mob if one is in front and closer than the targeted block.
     const dir = getLookDir();
     const picked = mobs.pickMob(camera.position, dir, 3.6);
@@ -698,10 +707,16 @@ document.addEventListener('mousedown', e => {
     updateMining(0, hit); // instant blocks (plants) break on click
     return;
   }
+}
+
+function secondaryAction() {
+  ensureAudio();
+  swingT = SWING;
+  const hit = raycast(camera.position, getLookDir(), REACH);
 
   // Right-click to eat held food — restores hunger (which in turn regenerates
   // health), the way it works in the original.
-  if (e.button === 2 && isFood(heldId())) {
+  if (isFood(heldId())) {
     if (!creative && food < MAX_FOOD && (inventory.get(selected)?.count || 0) > 0) {
       food = Math.min(MAX_FOOD, food + foodHeal(heldId()) + 1);
       inventory.removeOne(selected);
@@ -715,7 +730,7 @@ document.addEventListener('mousedown', e => {
   }
   if (!hit) return;
 
-  if (e.button === 2) {
+  {
     const id = heldId();
     if (id == null || isTool(id) || isMaterial(id)) return; // only blocks place
     if (!creative && (inventory.get(selected)?.count || 0) <= 0) return;
@@ -748,11 +763,60 @@ document.addEventListener('mousedown', e => {
       saveState();
     }
   }
+}
+
+document.addEventListener('mousedown', e => {
+  if (!locked) return;
+  if (e.button === 0) primaryDown();
+  else if (e.button === 2) secondaryAction();
 });
 document.addEventListener('mouseup', e => {
   if (e.button === 0) { mineHeld = false; mining = null; }
 });
 document.addEventListener('contextmenu', e => e.preventDefault());
+
+// Touch controls (phones/tablets — see js/touch.js; no-op on desktop).
+initTouch({
+  onKey: (code, down) => { if (down) keys[code] = true; else delete keys[code]; },
+  onMove: (x, y, sprint) => {
+    // analog: x = strafe, y = screen-down (so forward = -y); full tilt sprints
+    player.moveVec = { x, y: -y };
+    if (sprint) player.sprinting = true;
+  },
+  onLook: (dx, dy) => {
+    if (!touchPlay || ui.inventoryOpen()) return;
+    // px → radians, sized to the screen (a full-width swipe ≈ 180°) with a
+    // touch of acceleration on fast flicks
+    const base = Math.PI / Math.max(innerWidth * 0.7, 320);
+    const accel = 1 + Math.min(Math.abs(dx) + Math.abs(dy), 60) / 90;
+    player.yaw -= dx * base * accel;
+    player.pitch = clamp(player.pitch - dy * base * accel,
+                         -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
+  },
+  onMine: down => {
+    if (!touchPlay) return;
+    if (down) primaryDown();
+    else { mineHeld = false; mining = null; }
+  },
+  onPlace: () => { if (touchPlay) secondaryAction(); },
+  onInventory: () => {
+    if (!touchPlay) return;
+    if (ui.inventoryOpen()) closeInventory(true); else openInventory();
+  },
+  onZara: () => { if (touchPlay) zara.toggle(player); },
+});
+
+// Tap/click a hotbar slot to select it (slots are #hotbar's children in order).
+document.getElementById('hotbar').addEventListener('pointerdown', e => {
+  const kids = Array.from(document.getElementById('hotbar').children);
+  const slot = kids.find(k => k.contains(e.target));
+  const i = slot ? kids.indexOf(slot) : -1;
+  if (i >= 0 && i < HOTBAR_SIZE) {
+    selected = i;
+    ui.refreshHotbar();
+    refreshHand();
+  }
+});
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -835,6 +899,10 @@ window.addEventListener('beforeunload', () => {
 
 // Dev hook: open with #shot (optionally #shot=0.97 to force a time of day) to
 // hide the start overlay for headless screenshots. Harmless in normal play.
+// Dev handle for headless framing (screenshot workflows): #dev exposes just
+// enough to teleport Zara in front of the camera. No effect in normal play.
+if (location.hash.includes('dev')) window.__dev = { zara, player };
+
 if (location.hash.startsWith('#shot')) {
   document.getElementById('overlay').classList.add('hidden');
   const forced = parseFloat(location.hash.split('=')[1]);
@@ -861,10 +929,10 @@ function animate() {
   const chatOpen = zaraChat && !zaraChat.classList.contains('hidden');
   // the world stays live while the Zara chat is open, but freezes for a
   // milestone / game-over modal (paused)
-  const sim = (locked || chatOpen) && !paused;
+  const sim = (locked || touchPlay || chatOpen) && !paused;
 
   if (sim || net.active) timeOfDay = (timeOfDay + dt / DAY_LENGTH) % 1;
-  if (locked) {
+  if (locked || touchPlay) {
     const wasOnGround = player.onGround;
     const events = player.update(dt, keys);
     if (events.step) playBlockSound(events.step, 'step');
@@ -956,7 +1024,7 @@ function animate() {
   // Camera: position + view bob + sneak crouch
   const hSpeed = Math.hypot(player.vel.x, player.vel.z);
   let bobY = 0;
-  if (locked && player.onGround && !player.flying && hSpeed > 0.5) {
+  if ((locked || touchPlay) && player.onGround && !player.flying && hSpeed > 0.5) {
     bobPhase += dt * hSpeed * 1.6;
     bobY = Math.sin(bobPhase * 2) * 0.045 * Math.min(1, hSpeed / 5);
   }
@@ -1021,7 +1089,7 @@ function animate() {
   particles.update(dt);
 
   // Block highlight
-  const hit = locked ? raycast(camera.position, getLookDir(), REACH) : null;
+  const hit = (locked || touchPlay) ? raycast(camera.position, getLookDir(), REACH) : null;
   if (hit) {
     highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
     highlight.visible = true;
