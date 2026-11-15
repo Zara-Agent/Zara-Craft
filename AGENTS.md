@@ -26,6 +26,8 @@ companion player. Static, client-side only → deploys to GitHub Pages.
 
 ## Roadmap
 - Phase 1 (done): companion avatar + follow/come/stop/wander/mine via chat.
-- Next: build/place, fight nearby hostiles, smarter pathing (small A*).
+- Phase 2 (done): build, fight/guard, small A* pathing (`findPath` in `js/zara.js`), instant threat reflex,
+  low-HP fallback + slow regen, unstick and catch-up teleport, face-shaded avatar with day/night tint.
+- Next: swimming, door/ladder awareness, building where you point.
 - Later (optional): an LLM "brain" that picks high-level goals and calls
   `zara.command(...)` — the executor stays the same. Keep it opt-in + keyless.

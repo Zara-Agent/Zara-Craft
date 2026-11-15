@@ -26,7 +26,7 @@ import {
 import { createInventory, HOTBAR_SIZE } from './js/inventory.js';
 import { RECIPES, canCraft, craft } from './js/crafting.js';
 import { createMobs } from './js/mobs.js';
-import { createZara } from './js/zara.js?v=face4';  // bump ?v= to bust the module cache on updates
+import { createZara } from './js/zara.js?v=smart1';  // bump ?v= to bust the module cache on updates
 import { createSurvival } from './js/survival.js';
 import { initTouch, touchWanted } from './js/touch.js';
 
@@ -123,9 +123,20 @@ const materials = {
   // alphaTest cuts out glass interiors and plant sprites
   opaque: new THREE.MeshBasicMaterial({ map: atlas.texture, vertexColors: true, alphaTest: 0.5 }),
   water: new THREE.MeshBasicMaterial({
-    map: waterTex, vertexColors: true, transparent: true, opacity: 0.65,
+    map: waterTex, vertexColors: true, transparent: true, opacity: 0.72,
     depthWrite: false, side: THREE.DoubleSide,
   }),
+};
+
+// Water moves: the surface ripples and the texture drifts.
+const waterTime = { value: 0 };
+materials.water.onBeforeCompile = (sh) => {
+  sh.uniforms.uTime = waterTime;
+  sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+    `#include <begin_vertex>
+     vec4 wpos = modelMatrix * vec4(position, 1.0);
+     float surf = step(0.5, fract(position.y));
+     transformed.y += surf * (sin(wpos.x * 0.9 + uTime * 1.6) + cos(wpos.z * 0.8 + uTime * 1.3)) * 0.035;`);
 };
 
 const skyCtl = createSky(scene);
@@ -1073,13 +1084,16 @@ function animate() {
     scene.fog.far = 28;
   } else {
     bgColor.copy(sky);
-    scene.fog.near = RENDER_DIST * CHUNK * 0.55;
+    scene.fog.near = RENDER_DIST * CHUNK * 0.4;
     scene.fog.far = RENDER_DIST * CHUNK * 0.92;
   }
   scene.fog.color.copy(bgColor);
   tint.lerpColors(NIGHT_TINT, WHITE, dayLight);
   tint.lerp(WARM_TINT, glow * 0.45); // golden-hour wash at sunrise/sunset
   materials.opaque.color.copy(tint);
+  zara.setTint(tint);
+  waterTime.value += dt;
+  waterTex.offset.set(waterTime.value * 0.03, waterTime.value * 0.018);
   materials.water.color.copy(tint);
   particles.material.color.copy(tint);
   waterOverlay.style.display = underwater ? 'block' : 'none';

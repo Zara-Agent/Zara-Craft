@@ -14,11 +14,84 @@ import { BLOCKS, AIR } from './blocks.js';
 // block name -> id, so "mine wood/stone" works
 const BLOCK_BY_NAME = {};
 BLOCKS.forEach((b, i) => { if (b && b.name) BLOCK_BY_NAME[b.name.toLowerCase()] = i; });
-const ALIAS = { wood: 'log', tree: 'log', logs: 'log', rock: 'stone', stones: 'stone' };
+const ALIAS = { wood: 'log', tree: 'log', logs: 'log', rock: 'stone', stones: 'stone',
+  coal: 'coal ore', iron: 'iron ore', gold: 'gold ore', diamond: 'diamond ore', diamonds: 'diamond ore',
+  cobble: 'cobblestone', plank: 'planks' };
 
 function solidAt(x, y, z) {
   const id = getBlock(Math.floor(x), Math.floor(y), Math.floor(z));
   return !!(id && id !== AIR && BLOCKS[id] && BLOCKS[id].solid);
+}
+
+// ── pathfinding ─────────────────────────────────────────────────────────────
+const blockAt = (x, y, z) => getBlock(x, y, z) || AIR;
+const isSolidId = (id) => !!(id && id !== AIR && BLOCKS[id] && BLOCKS[id].solid);
+const WATER_ID = BLOCK_BY_NAME['water'], LAVA_ID = BLOCK_BY_NAME['lava'];
+const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+// Can she stand with her feet in cell (x,y,z)? A floor (or water to swim in)
+// and two cells of headroom; never lava.
+function standable(x, y, z) {
+  const here = blockAt(x, y, z);
+  if (isSolidId(here) || isSolidId(blockAt(x, y + 1, z))) return false;
+  const below = blockAt(x, y - 1, z);
+  if (LAVA_ID && (below === LAVA_ID || here === LAVA_ID)) return false;
+  return isSolidId(below) || (!!WATER_ID && here === WATER_ID);
+}
+// Small A* over standable cells: walk, step up one block, drop up to three.
+// Returns cell-centre waypoints, or the path to the closest cell it reached.
+function findPath(sx, sy, sz, gx, gy, gz, limit = 700) {
+  let y0 = sy;
+  for (let i = 0; i < 4 && !standable(sx, y0, sz); i++) y0--;
+  if (!standable(sx, y0, sz)) { y0 = sy; for (let i = 0; i < 3 && !standable(sx, y0, sz); i++) y0++; }
+  if (!standable(sx, y0, sz)) return null;
+  const key = (x, y, z) => x + ',' + y + ',' + z;
+  const hOf = (x, y, z) => Math.abs(x - gx) + Math.abs(z - gz) + Math.abs(y - gy) * 0.5;
+  const open = [{ x: sx, y: y0, z: sz, g: 0, f: hOf(sx, y0, sz), p: null }];
+  const seen = new Map([[key(sx, y0, sz), 0]]);
+  let n = 0, best = open[0], bestH = Infinity;
+  while (open.length && n++ < limit) {
+    let bi = 0;
+    for (let i = 1; i < open.length; i++) if (open[i].f < open[bi].f) bi = i;
+    const cur = open.splice(bi, 1)[0];
+    const h = hOf(cur.x, cur.y, cur.z);
+    if (h < bestH) { bestH = h; best = cur; }
+    if (Math.abs(cur.x - gx) <= 1 && Math.abs(cur.z - gz) <= 1 && Math.abs(cur.y - gy) <= 2) { best = cur; break; }
+    for (const [dx, dz] of DIRS) {
+      const nx = cur.x + dx, nz = cur.z + dz;
+      let ny = null;
+      if (standable(nx, cur.y, nz)) ny = cur.y;
+      else if (standable(nx, cur.y + 1, nz) && !isSolidId(blockAt(cur.x, cur.y + 2, cur.z))) ny = cur.y + 1;
+      else if (!isSolidId(blockAt(nx, cur.y, nz)) && !isSolidId(blockAt(nx, cur.y + 1, nz))) {
+        for (let d = 1; d <= 3; d++) {
+          if (isSolidId(blockAt(nx, cur.y - d, nz))) break;
+          if (standable(nx, cur.y - d, nz)) { ny = cur.y - d; break; }
+        }
+      }
+      if (ny === null) continue;
+      const wet = !!WATER_ID && blockAt(nx, ny, nz) === WATER_ID;
+      const g = cur.g + 1 + (ny > cur.y ? 0.6 : 0) + (wet ? 2.5 : 0);
+      const k = key(nx, ny, nz);
+      if (seen.has(k) && seen.get(k) <= g) continue;
+      seen.set(k, g);
+      open.push({ x: nx, y: ny, z: nz, g, f: g + hOf(nx, ny, nz), p: cur });
+    }
+  }
+  const out = [];
+  for (let c = best; c; c = c.p) out.push({ x: c.x + 0.5, y: c.y, z: c.z + 0.5 });
+  out.reverse();
+  return out.length > 1 ? out : null;
+}
+export const _test = { findPath, standable };
+
+// Box with per-face shading (top bright, underside dark) so her unlit avatar
+// reads as a solid figure, the same way the world's blocks do.
+const FACE_SHADE = [0.78, 0.78, 1.0, 0.5, 0.92, 0.66];   // +x -x +y -y +z -z
+function box(w, h, d) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const col = new Float32Array(24 * 3);
+  for (let f = 0; f < 6; f++) for (let v = 0; v < 4; v++) col.fill(FACE_SHADE[f], (f * 4 + v) * 3, (f * 4 + v) * 3 + 3);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
 }
 
 export function createZara(scene, hooks = {}) {
@@ -37,9 +110,10 @@ export function createZara(scene, hooks = {}) {
         trim = 0xf2f3f5, legs = 0x3b4c70, shoe = 0x20202e;
   // MeshBasic (unlit) — the voxel engine has no standard scene lights, so a
   // Lambert/Standard avatar would shade to BLACK. Basic shows true colours.
-  const mat = (c) => new THREE.MeshBasicMaterial({ color: c });
+  const mats = [];
+  const mat = (c) => { const m = new THREE.MeshBasicMaterial({ color: c, vertexColors: true }); m.userData.base = new THREE.Color(c); mats.push(m); return m; };
   const part = (w, h, d, c, x, y, z) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c));
+    const m = new THREE.Mesh(box(w, h, d), mat(c));
     m.position.set(x, y, z); group.add(m); return m;
   };
   // A limb that pivots from its top joint, so it swings naturally; optional
@@ -47,11 +121,11 @@ export function createZara(scene, hooks = {}) {
   function limb(w, h, d, color, jx, jy, jz, endColor, isFoot) {
     const g = new THREE.Group();
     g.position.set(jx, jy, jz);
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color));
+    const m = new THREE.Mesh(box(w, h, d), mat(color));
     m.position.y = -h / 2; g.add(m);
     if (endColor) {
       const eh = h * 0.16;
-      const e = new THREE.Mesh(new THREE.BoxGeometry(
+      const e = new THREE.Mesh(box(
         w * (isFoot ? 1.05 : 0.98), eh, d * (isFoot ? 1.25 : 0.98)), mat(endColor));
       e.position.set(0, -h + eh * 0.5, isFoot ? d * 0.08 : 0);
       g.add(e);
@@ -103,6 +177,13 @@ export function createZara(scene, hooks = {}) {
   part(0.15, 0.34, 0.15, hair, 0, 1.56, -0.34);        // ponytail
   part(0.17, 0.06, 0.17, 0xc9524a, 0, 1.71, -0.34);    // coral-red hair tie
 
+  // soft contact shadow so she sits on the ground instead of floating over it
+  const blob = new THREE.Mesh(new THREE.CircleGeometry(0.46, 20),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }));
+  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.03; group.add(blob);
+  // day/night: the world tints its blocks; tint her the same way
+  function setTint(c) { for (const m of mats) m.color.copy(m.userData.base).multiply(c); }
+
   group.visible = false;
   scene.add(group);
 
@@ -131,6 +212,10 @@ export function createZara(scene, hooks = {}) {
   let buildQueue = null, buildCd = 0;          // structure she's placing
   let attackCd = 0, swingArm = 0;              // combat timing + arm-punch anim
   let flying = false;                          // creative-style flight
+  // pathing + reflexes
+  let path = null, pathGoal = null, pathT = 0;
+  let stuckT = 0, stuckN = 0; const stuckFrom = new THREE.Vector3();
+  let lastHurtAt = -1e9, reflexT = 0, regenT = 0, resumeState = null;
 
   // A snapshot of the world so her brain actually KNOWS what's going on —
   // where Owner is, where she is, what she's doing, and what's around.
@@ -171,6 +256,7 @@ export function createZara(scene, hooks = {}) {
   // ── survival: taking hits, going down, getting revived ──
   function hurt(dmg) {
     if (!active || down) return;
+    lastHurtAt = clock;
     hp = Math.max(0, hp - dmg);
     if (hp <= 0) {
       down = true; state = 'follow'; buildQueue = null;
@@ -211,7 +297,7 @@ export function createZara(scene, hooks = {}) {
     // is there something worth mining within reach?
     let resName = null, resId = null;
     for (const name of ['log', 'coal', 'iron', 'gold', 'diamond']) {
-      const id = BLOCK_BY_NAME[name];
+      const id = BLOCK_BY_NAME[ALIAS[name] || name];   // ores are named 'coal ore' etc.
       if (id && findNearest(id, 9)) { resName = name; resId = id; break; }
     }
     const r = Math.random();
@@ -378,12 +464,55 @@ export function createZara(scene, hooks = {}) {
       }
     }
 
+    // reflexes: defend at once (no waiting for the next autonomy tick), fall
+    // back to him when badly hurt, and heal slowly out of combat.
+    reflexT -= dt;
+    if (reflexT <= 0) {
+      reflexT = 0.4;
+      const calm = state === 'follow' || state === 'come' || state === 'wander' || state === 'mine' || state === 'idle';
+      if (calm && hp > MAX_HP * 0.35) {
+        const near = findMob(pos.x, pos.z, state === 'idle' ? 5 : 9, true)
+          || (state !== 'idle' && player && findMob(player.pos.x, player.pos.z, 8, true));
+        if (near) {
+          resumeState = state === 'mine' || state === 'idle' ? state : 'follow';
+          state = 'fight';
+          sayMaybe(rnd(['on it! 😤', 'behind you — I got it', 'zombie! mine.']), 0.8);
+        }
+      }
+      if ((state === 'fight' || state === 'guard') && hp <= MAX_HP * 0.35 && player) {
+        state = 'come'; resumeState = null;
+        sayMaybe(rnd(["I'm hurt — falling back to you", 'need a breather 😣']), 1);
+      }
+    }
+    if (clock - lastHurtAt > 6 && hp < MAX_HP) {
+      regenT += dt;
+      if (regenT > 2) { regenT = 0; hp = Math.min(MAX_HP, hp + 1); }
+    }
+
     let tx = pos.x, tz = pos.z, moving = false, climbing = false, flyY = null;
+
+    // Head for a goal: follow an A* path around obstacles when one exists,
+    // otherwise walk straight at it (the hop/climb code below handles ledges).
+    const steer = (gx, gy, gz) => {
+      const ggx = Math.floor(gx), ggy = Math.floor(gy), ggz = Math.floor(gz);
+      pathT -= dt;
+      if (!flying && (pathT <= 0 || !pathGoal || Math.abs(pathGoal.x - ggx) + Math.abs(pathGoal.z - ggz) > 2)) {
+        path = findPath(Math.floor(pos.x), Math.floor(pos.y + 0.01), Math.floor(pos.z), ggx, ggy, ggz);
+        pathGoal = { x: ggx, z: ggz }; pathT = 0.8;
+      }
+      let wx = gx, wz = gz;
+      if (path && !flying) {
+        while (path.length > 1 && Math.hypot(path[0].x - pos.x, path[0].z - pos.z) < 0.45) path.shift();
+        if (path.length > 1 || Math.hypot(path[0].x - pos.x, path[0].z - pos.z) > 0.45) { wx = path[0].x; wz = path[0].z; }
+      }
+      const sdx = wx - pos.x, sdz = wz - pos.z, sd = Math.hypot(sdx, sdz) || 1;
+      tx = pos.x + sdx / sd; tz = pos.z + sdz / sd; moving = true;
+    };
 
     if (state === 'follow' || state === 'come') {
       const dx = player.pos.x - pos.x, dz = player.pos.z - pos.z, d = Math.hypot(dx, dz);
       const keep = state === 'come' ? 1.2 : 2.6;
-      if (d > keep) { tx = pos.x + dx / d; tz = pos.z + dz / d; moving = true; }
+      if (d > keep) steer(player.pos.x, player.pos.y, player.pos.z);
       if (state === 'come' && d <= keep) state = 'follow';
     } else if (state === 'mine') {
       if (mineLeft <= 0) { state = 'follow'; say('got it! 🪓'); }
@@ -392,7 +521,7 @@ export function createZara(scene, hooks = {}) {
         if (!tgt) { say("can't find any nearby — come closer to some?"); state = 'follow'; }
         else {
           const dx = (tgt.x + 0.5) - pos.x, dz = (tgt.z + 0.5) - pos.z, d = Math.hypot(dx, dz);
-          if (d > 1.5) { tx = pos.x + dx / Math.max(d, 1e-3); tz = pos.z + dz / Math.max(d, 1e-3); moving = true; }
+          if (d > 1.5) steer(tgt.x + 0.5, tgt.y, tgt.z + 0.5);
           else if ((mineCooldown -= dt) <= 0) {
             setBlock(tgt.x, tgt.y, tgt.z, AIR);
             if (hooks.onBreak) hooks.onBreak(tgt.x, tgt.y, tgt.z, mineId);
@@ -424,17 +553,17 @@ export function createZara(scene, hooks = {}) {
       const mob = findMob(gx, gz, state === 'guard' ? 13 : 18, true);
       if (mob) {
         const dx = mob.pos.x - pos.x, dz = mob.pos.z - pos.z, d = Math.hypot(dx, dz);
-        if (d > 1.6) { tx = pos.x + dx / Math.max(d, 1e-3); tz = pos.z + dz / Math.max(d, 1e-3); moving = true; }
+        if (d > 1.6) steer(mob.pos.x, mob.pos.y, mob.pos.z);
         else if ((attackCd -= dt) <= 0) {
           attackCd = 0.55; swingArm = 0.25;
           const killed = hitMob(mob, pos.x, pos.z, 5 * dmgMul());
           if (killed) sayMaybe(rnd(['got it! 💪', 'take that 😤', 'one down!']), 0.85);
         }
       } else if (state === 'fight') {
-        state = 'follow'; say('all clear 😤');
+        state = resumeState || 'follow'; resumeState = null; say('all clear 😤');
       } else if (player) { // guard with no threat → trail you closely
         const dx = player.pos.x - pos.x, dz = player.pos.z - pos.z, d = Math.hypot(dx, dz);
-        if (d > 3) { tx = pos.x + dx / d; tz = pos.z + dz / d; moving = true; }
+        if (d > 3) steer(player.pos.x, player.pos.y, player.pos.z);
       }
     } else if (state === 'wander') {
       if (!wanderT || Math.random() < 0.008) {
@@ -442,7 +571,7 @@ export function createZara(scene, hooks = {}) {
         wanderT = { x: pos.x + Math.cos(a) * 5, z: pos.z + Math.sin(a) * 5 };
       }
       const dx = wanderT.x - pos.x, dz = wanderT.z - pos.z, d = Math.hypot(dx, dz);
-      if (d > 0.7) { tx = pos.x + dx / d; tz = pos.z + dz / d; moving = true; }
+      if (d > 0.7) steer(wanderT.x, pos.y, wanderT.z);
     }
 
     // ---- flight: match your height when flying, or auto-float up/down to
@@ -496,6 +625,27 @@ export function createZara(scene, hooks = {}) {
     while (solidAt(pos.x, pos.y, pos.z) && guard++ < 5) { pos.y = Math.ceil(pos.y + 1e-4); vy = 0; }
     if (pos.y < -40) pos.y = player.pos.y + 2; // safety: never fall out of world
 
+    // ---- never lose him: unstick, and catch up when she falls far behind ----
+    if (moving && !flying) {
+      stuckT += dt;
+      if (stuckT > 2.5) {
+        if (Math.hypot(pos.x - stuckFrom.x, pos.z - stuckFrom.z) < 0.6) {
+          pathT = 0; stuckN++;
+          if (solidAt(pos.x, pos.y - 0.1, pos.z)) vy = 7.8;
+        } else stuckN = 0;
+        stuckFrom.copy(pos); stuckT = 0;
+      }
+    } else { stuckT = 0; stuckN = 0; stuckFrom.copy(pos); }
+    if (player && (state === 'follow' || state === 'come' || state === 'guard')) {
+      const far = Math.hypot(player.pos.x - pos.x, player.pos.z - pos.z);
+      if (far > 46 || stuckN >= 3) {
+        pos.set(player.pos.x + 1.2, player.pos.y + 0.5, player.pos.z + 1.2);
+        vy = 0; path = null; stuckN = 0;
+        sayMaybe(rnd(['caught up 💨', "there you are — don't ditch me 😅"]), 1);
+      }
+    }
+    blob.visible = !flying && flyY === null;
+
     // ---- walk animation ----
     animT += dt * (moving ? 9 : 0);
     const sw = Math.sin(animT) * 0.5;
@@ -512,7 +662,7 @@ export function createZara(scene, hooks = {}) {
   }
 
   return {
-    update, toggle, command, say, hurt, revive,
+    update, toggle, command, say, hurt, revive, setTint,
     get active() { return active; },
     get isDown() { return down; },
     get hp() { return hp; },
