@@ -248,7 +248,7 @@ export function createZara(scene, hooks = {}) {
     hp = MAX_HP; down = false; group.rotation.z = 0;
     lastCmdAt = -1e9; autoT = 6 + Math.random() * 6;   // let autonomy kick in soon
     say(self
-      ? "hey, I hopped in with you 💜 I'll do my own thing — just yell (T) if you need me."
+      ? "hey, I hopped in with you 💚 I'll do my own thing — just yell (T) if you need me."
       : "hey — I'm right here. say 'follow', 'come', 'stop', 'wander', or 'mine wood'.");
   }
   function despawn() { active = false; group.visible = false; say('catch you later 👋'); }
@@ -269,7 +269,7 @@ export function createZara(scene, hooks = {}) {
   function revive() {
     if (!active) return;
     down = false; hp = MAX_HP; group.rotation.z = 0;
-    say(rnd(['back up! 💪', 'phew — thanks 💜', 'okay, back in it!']));
+    say(rnd(['back up! 💪', 'phew — thanks 💚', 'okay, back in it!']));
   }
   function toggle(player) {
     if (active) { dismissed = true; despawn(); }          // manual dismiss — stays gone
@@ -303,7 +303,7 @@ export function createZara(scene, hooks = {}) {
     const r = Math.random();
     if (p && dist > 15 && r < 0.55) {
       state = 'come';
-      sayMaybe(rnd(['coming back to you 🏃‍♀️', 'wait up — getting closer', "won't lose you 💜"]));
+      sayMaybe(rnd(['coming back to you 🏃‍♀️', 'wait up — getting closer', "won't lose you 💚"]));
     } else if (resId && r < 0.5) {
       mineId = resId; mineLeft = 3 + Math.floor(Math.random() * 4); mineCooldown = 0; state = 'mine';
       sayMaybe(rnd([`ooh ${resName} here — grabbing some ⛏️`, `lemme mine this ${resName} 🪓`, `found ${resName}!`]));
@@ -312,7 +312,7 @@ export function createZara(scene, hooks = {}) {
       sayMaybe(rnd(['exploring a bit 👀', "let's see what's over here ✨", 'wandering around']));
     } else {
       state = 'follow';
-      sayMaybe(rnd(['sticking with you 💜', 'right behind you']), 0.3);
+      sayMaybe(rnd(['sticking with you 💚', 'right behind you']), 0.3);
     }
   }
 
@@ -424,7 +424,7 @@ export function createZara(scene, hooks = {}) {
     if (/\b(fight|attack|kill|slay)\b/.test(t)) { state = 'fight'; return 'on it — ⚔️'; }
     // autonomy toggles
     if (/\b(do your own thing|be autonomous|on your own|free roam|do whatever)\b/.test(t)) {
-      autonomy = true; lastCmdAt = -1e9; autoT = 2; return 'okay — doing my own thing 💜';
+      autonomy = true; lastCmdAt = -1e9; autoT = 2; return 'okay — doing my own thing 💚';
     }
     if (/\b(wait for me|only do what i say|stop deciding|listen to me|manual mode)\b/.test(t)) {
       autonomy = false; state = 'follow'; return "okay, I'll wait for your call.";

@@ -4,78 +4,108 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>zara-craft</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap">
 <style>
+  /* Palette: grass green for the game, teal for everything Zara (her shirt), warm gold for highlights. */
+  :root {
+    --ink: #f2f5f7; --dim: #a7b3c2; --grass: #8fd14f; --grass-d: #3f7a22; --teal: #35c2ad; --teal-d: #1c6f63;
+    --gold: #ffd24d; --danger: #e5484d; --glass: rgba(12,16,22,0.72); --glass-2: rgba(12,16,22,0.9); --line: rgba(255,255,255,0.16);
+    --px: "Silkscreen", "Trebuchet MS", system-ui, sans-serif; --ui: system-ui, -apple-system, "Segoe UI", sans-serif; --mono: ui-monospace, Menlo, Consolas, monospace;
+  }
   html, body { margin: 0; padding: 0; overflow: hidden; height: 100%; background: #000; }
   #game { display: block; width: 100%; height: 100%; }
   * { user-select: none; -webkit-user-select: none; }
 
   #crosshair {
     position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
-    width: 20px; height: 20px; pointer-events: none; z-index: 5;
+    width: 22px; height: 22px; pointer-events: none; z-index: 5;
   }
   #crosshair::before, #crosshair::after {
-    content: ""; position: absolute; background: rgba(255,255,255,0.85);
-    mix-blend-mode: difference;
+    content: ""; position: absolute; background: rgba(255,255,255,0.9); mix-blend-mode: difference;
   }
-  #crosshair::before { left: 9px; top: 0; width: 2px; height: 20px; }
-  #crosshair::after  { left: 0; top: 9px; width: 20px; height: 2px; }
+  /* open centre: four short ticks */
+  #crosshair::before { left: 10px; top: 0; width: 2px; height: 22px; clip-path: polygon(0 0,100% 0,100% 34%,0 34%,0 66%,100% 66%,100% 100%,0 100%); }
+  #crosshair::after  { left: 0; top: 10px; width: 22px; height: 2px; clip-path: polygon(0 0,34% 0,34% 100%,0 100%,66% 100%,66% 0,100% 0,100% 100%); }
 
   #hotbar {
-    position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%);
-    display: flex; gap: 4px; padding: 4px;
-    background: rgba(0,0,0,0.35); border-radius: 6px; z-index: 5;
+    position: fixed; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+    display: flex; gap: 5px; padding: 6px;
+    background: var(--glass); border: 1px solid var(--line); border-radius: 12px; z-index: 5;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.35);
   }
   .slot {
-    width: 48px; height: 48px; border: 2px solid rgba(255,255,255,0.35);
-    border-radius: 4px; position: relative; box-sizing: border-box;
-    background: rgba(0,0,0,0.25);
+    width: 48px; height: 48px; border: 2px solid rgba(255,255,255,0.14);
+    border-radius: 8px; position: relative; box-sizing: border-box;
+    background: rgba(255,255,255,0.05); transition: transform 0.08s, border-color 0.08s;
   }
-  .slot.selected { border-color: #fff; box-shadow: 0 0 6px rgba(255,255,255,0.7); }
+  .slot.selected { border-color: var(--gold); background: rgba(255,210,77,0.14); transform: translateY(-4px) scale(1.06); box-shadow: 0 4px 12px rgba(255,210,77,0.3); }
   .slot canvas { width: 100%; height: 100%; image-rendering: pixelated; display: block; }
   .slot .key {
-    position: absolute; left: 3px; top: 1px; color: #fff; font: bold 11px monospace;
-    text-shadow: 1px 1px 0 #000;
+    position: absolute; left: 4px; top: 2px; color: var(--dim); font: 700 10px var(--ui);
+    text-shadow: 0 1px 0 #000;
   }
-  /* Narrow screens (phone portrait): shrink slots so all 9 fit on-screen. */
+  .slot.selected .key { color: var(--gold); }
   @media (max-width: 520px) {
-    .slot { width: 36px; height: 36px; }
-    #hotbar { gap: 3px; padding: 3px; }
+    .slot { width: 36px; height: 36px; border-radius: 6px; }
+    #hotbar { gap: 3px; padding: 4px; border-radius: 9px; }
   }
 
   #vig { position: fixed; inset: 0; pointer-events: none;
     background: radial-gradient(ellipse at center, transparent 58%, rgba(0,0,0,0.34) 100%); }
+
+  /* ---- start / pause screen ---- */
   #overlay {
-    position: fixed; inset: 0; z-index: 10;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    background: rgba(10, 15, 30, 0.72); color: #fff;
-    font-family: monospace; text-align: center; cursor: pointer;
+    position: fixed; inset: 0; z-index: 10; box-sizing: border-box; overflow-y: auto;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    padding: 24px 16px;
+    background: linear-gradient(rgba(8,12,20,0.5), rgba(8,12,20,0.86)); color: var(--ink);
+    font-family: var(--ui); text-align: center; cursor: pointer;
   }
-  #overlay h1 { font-size: 42px; margin: 0 0 8px; letter-spacing: 2px; text-shadow: 3px 3px 0 #2a4d14; color: #9be060; }
-  #overlay p { margin: 4px 0; color: #cfd8e3; font-size: 14px; }
-  #overlay .start { margin-top: 20px; font-size: 18px; color: #fff; animation: pulse 1.4s infinite; }
+  #overlay .logo, #overlay h1 {
+    font: 700 clamp(34px, 7.5vw, 66px)/0.95 var(--px); margin: 0; letter-spacing: 0; color: var(--grass);
+    text-shadow: 0 4px 0 var(--grass-d), 0 10px 24px rgba(0,0,0,0.5);
+  }
+  #overlay .logo span { color: var(--ink); text-shadow: 0 4px 0 #5b6675, 0 10px 24px rgba(0,0,0,0.5); margin-left: 0.18em; }
+  #overlay p { margin: 0; color: var(--dim); font-size: 14px; max-width: 60ch; line-height: 1.5; }
+  #overlay .start {
+    order: 0; margin: 4px 0; padding: 14px 40px; font: 700 19px var(--px); letter-spacing: 0; color: #10200a;
+    background: linear-gradient(#a6e36a, #79c23c); border-radius: 12px; box-shadow: 0 5px 0 var(--grass-d), 0 14px 28px rgba(0,0,0,0.4);
+    animation: bob 1.6s ease-in-out infinite;
+  }
+  #overlay:hover .start { filter: brightness(1.08); }
+  @keyframes bob { 50% { transform: translateY(-3px); } }
+  .keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; width: min(920px, 100%); cursor: default; text-align: left; }
+  .kcard { background: var(--glass); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .kcard h4 { margin: 0 0 8px; font: 700 13px var(--px); letter-spacing: 2px; color: var(--grass); text-transform: uppercase; }
+  .kcard.z { border-color: rgba(53,194,173,0.55); background: rgba(16,44,42,0.78); }
+  .kcard.z h4 { color: var(--teal); }
+  .krow { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--dim); margin: 5px 0; }
+  .krow b { color: var(--ink); font-weight: 600; }
+  kbd { font: 700 11px var(--ui); color: var(--ink); background: rgba(255,255,255,0.1); border: 1px solid var(--line); border-bottom-width: 2px;
+    border-radius: 5px; padding: 2px 6px; min-width: 10px; text-align: center; white-space: nowrap; }
+  @media (pointer: coarse) { .keys { display: none; } }
   .mp {
-    margin-top: 22px; padding: 12px 16px; cursor: default;
-    background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.2);
-    border-radius: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
-    justify-content: center;
+    padding: 12px 16px; cursor: default; width: min(920px, 100%); box-sizing: border-box;
+    background: var(--glass); border: 1px solid var(--line);
+    border-radius: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center;
   }
   .mp input, .mp button {
-    font: 13px monospace; padding: 6px 10px; border-radius: 4px;
-    border: 1px solid rgba(255,255,255,0.35); background: rgba(0,0,0,0.4); color: #fff;
+    font: 600 13px var(--ui); padding: 8px 12px; border-radius: 8px;
+    border: 1px solid var(--line); background: rgba(0,0,0,0.4); color: var(--ink);
   }
   .mp input {
-    width: 110px;
+    width: 120px;
     user-select: text; -webkit-user-select: text; /* the global * rule blocks typing */
     cursor: text;
   }
-  .mp input::placeholder { color: #8b97a8; }
-  #mp-code { width: 70px; text-transform: uppercase; text-align: center; }
-  .mp button { cursor: pointer; background: #2f5e1f; }
-  .mp button:hover { background: #3d7a29; }
+  .mp input:focus { outline: 2px solid var(--grass); outline-offset: 1px; }
+  .mp input::placeholder { color: #7f8b9c; }
+  #mp-code { width: 76px; text-transform: uppercase; text-align: center; }
+  .mp button { cursor: pointer; background: var(--grass-d); border-color: rgba(143,209,79,0.5); }
+  .mp button:hover { background: #4f962b; }
   .mp button:disabled { background: #333; cursor: default; color: #888; }
-  .mp .mp-sep { color: #8b97a8; font-size: 12px; }
-  #mp-status { width: 100%; min-height: 16px; font-size: 12px; color: #ffd24d; }
-  @keyframes pulse { 50% { opacity: 0.45; } }
+  .mp .mp-sep { color: #7f8b9c; font-size: 12px; }
+  #mp-status { width: 100%; min-height: 16px; font-size: 12px; color: var(--gold); }
   #overlay.hidden { display: none; }
 
   #water-overlay {
@@ -83,87 +113,85 @@
     pointer-events: none; z-index: 4; display: none;
   }
   #hurt-overlay {
-    position: fixed; inset: 0; background: rgba(180, 20, 20, 1);
+    position: fixed; inset: 0; background: radial-gradient(ellipse at center, rgba(180,20,20,0.35) 30%, rgba(180,20,20,1) 100%);
     pointer-events: none; z-index: 4; opacity: 0;
   }
 
+  /* debug read-out: small glass card, top-left */
   #hud {
-    position: fixed; left: 10px; top: 8px; z-index: 5; color: #fff;
-    font: 12px monospace; text-shadow: 1px 1px 0 #000; pointer-events: none;
-    white-space: pre; opacity: 0.9;
+    position: fixed; left: 10px; top: calc(8px + env(safe-area-inset-top, 0px)); z-index: 5; color: var(--dim);
+    font: 11px/1.45 var(--mono); pointer-events: none; white-space: pre;
+    background: var(--glass); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px;
   }
+  #hud:empty { display: none; }
 
   #inventory {
     position: fixed; inset: 0; z-index: 8;
     display: flex; align-items: center; justify-content: center;
-    background: rgba(0, 0, 0, 0.5);
+    background: rgba(4, 6, 10, 0.6); backdrop-filter: blur(3px);
   }
   #inventory.hidden { display: none; }
   .inv-panel {
-    background: rgba(18, 22, 32, 0.95); border: 2px solid rgba(255,255,255,0.25);
-    border-radius: 8px; padding: 16px 20px 20px; color: #fff;
-    font-family: monospace; text-align: center;
+    background: var(--glass-2); border: 1px solid var(--line);
+    border-radius: 14px; padding: 18px 22px 22px; color: var(--ink);
+    font-family: var(--ui); text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.5); max-width: 96vw; box-sizing: border-box;
   }
-  .inv-panel h2 { margin: 0 0 4px; font-size: 18px; letter-spacing: 1px; }
-  .inv-panel p { margin: 0 0 12px; font-size: 12px; color: #9aa6b8; }
+  .inv-panel h2 { margin: 0 0 4px; font: 700 22px var(--px); letter-spacing: 2px; color: var(--grass); }
+  .inv-panel p { margin: 0 0 12px; font-size: 12px; color: var(--dim); }
   .inv-grid {
     display: grid; grid-template-columns: repeat(7, 48px); gap: 6px;
     justify-content: center;
   }
-  .inv-grid .slot:hover { cursor: pointer; border-color: #fff; }
+  .inv-grid .slot:hover { cursor: pointer; border-color: var(--gold); }
 
-  /* item counts + tool durability on any slot */
   .slot .count {
-    position: absolute; right: 3px; bottom: 1px; color: #fff;
-    font: bold 13px monospace; text-shadow: 1px 1px 0 #000; pointer-events: none;
+    position: absolute; right: 4px; bottom: 1px; color: #fff;
+    font: 700 12px var(--ui); text-shadow: 0 1px 2px #000, 0 0 2px #000; pointer-events: none;
   }
   .slot .durabar {
-    position: absolute; left: 4px; right: 4px; bottom: 3px; height: 3px;
+    position: absolute; left: 5px; right: 5px; bottom: 4px; height: 3px; border-radius: 2px; overflow: hidden;
     background: rgba(0,0,0,0.7); pointer-events: none;
   }
   .slot .durabar > i { display: block; height: 100%; }
 
-  /* health hearts, sits just above the hotbar */
   #hearts {
-    position: fixed; left: 50%; bottom: 66px; transform: translateX(-50%);
-    z-index: 5; pointer-events: none; image-rendering: pixelated; display: none;
+    position: fixed; left: 50%; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+    z-index: 5; pointer-events: none; image-rendering: pixelated; display: none; filter: drop-shadow(0 2px 2px rgba(0,0,0,0.6));
   }
-  /* hunger drumsticks, stacked just above the hearts */
   #hunger {
-    position: fixed; left: 50%; bottom: 88px; transform: translateX(-50%);
-    z-index: 5; pointer-events: none; image-rendering: pixelated; display: none;
+    position: fixed; left: 50%; bottom: calc(94px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+    z-index: 5; pointer-events: none; image-rendering: pixelated; display: none; filter: drop-shadow(0 2px 2px rgba(0,0,0,0.6));
   }
 
-  /* inventory screen layout */
   .inv-panel .mode-btn {
-    font: 12px monospace; padding: 5px 12px; border-radius: 4px; cursor: pointer;
-    border: 1px solid rgba(255,255,255,0.35); background: #2f5e1f; color: #fff;
+    font: 600 12px var(--ui); padding: 6px 14px; border-radius: 999px; cursor: pointer;
+    border: 1px solid rgba(143,209,79,0.5); background: var(--grass-d); color: #fff;
     margin-bottom: 12px;
   }
-  .inv-panel .mode-btn:hover { background: #3d7a29; }
-  .inv-cols { display: flex; gap: 20px; align-items: flex-start; justify-content: center; }
+  .inv-panel .mode-btn:hover { background: #4f962b; }
+  .inv-cols { display: flex; gap: 20px; align-items: flex-start; justify-content: center; flex-wrap: wrap; }
   .inv-section h3 {
-    margin: 0 0 6px; font-size: 12px; color: #9aa6b8; letter-spacing: 1px; text-align: left;
+    margin: 0 0 6px; font: 700 11px var(--ui); color: var(--dim); letter-spacing: 1.5px; text-align: left; text-transform: uppercase;
   }
   .inv-rows { display: flex; flex-direction: column; gap: 6px; }
   .inv-row { display: flex; gap: 6px; justify-content: center; }
   .inv-row.spacer { margin-top: 6px; }
-  .slot.clickable:hover { cursor: pointer; border-color: #fff; }
+  .slot.clickable:hover { cursor: pointer; border-color: var(--gold); }
 
   .craft-list {
-    display: flex; flex-direction: column; gap: 4px;
-    width: 210px; max-height: 300px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 5px;
+    width: 220px; max-height: 300px; overflow-y: auto;
   }
   .craft-row {
-    display: flex; align-items: center; gap: 8px; padding: 4px 6px;
-    border: 1px solid rgba(255,255,255,0.18); border-radius: 4px;
-    background: rgba(0,0,0,0.25); cursor: pointer; text-align: left;
+    display: flex; align-items: center; gap: 8px; padding: 5px 8px;
+    border: 1px solid var(--line); border-radius: 8px;
+    background: rgba(255,255,255,0.04); cursor: pointer; text-align: left;
   }
-  .craft-row.dim { opacity: 0.4; cursor: default; }
-  .craft-row:not(.dim):hover { border-color: #fff; }
+  .craft-row.dim { opacity: 0.38; cursor: default; }
+  .craft-row:not(.dim):hover { border-color: var(--gold); background: rgba(255,210,77,0.1); }
   .craft-row canvas { width: 34px; height: 34px; image-rendering: pixelated; flex: 0 0 auto; }
-  .craft-row .clabel { font-size: 12px; color: #fff; }
-  .craft-row .creq { font-size: 10px; color: #9aa6b8; }
+  .craft-row .clabel { font-size: 12.5px; font-weight: 600; color: #fff; }
+  .craft-row .creq { font-size: 10.5px; color: var(--dim); }
 
   .creative-palette {
     display: grid; grid-template-columns: repeat(8, 44px); gap: 5px;
@@ -178,103 +206,101 @@
   #cursor-item canvas { width: 100%; height: 100%; }
   #cursor-item .count {
     position: absolute; right: 0; bottom: -2px; color: #fff;
-    font: bold 13px monospace; text-shadow: 1px 1px 0 #000;
+    font: 700 12px var(--ui); text-shadow: 0 1px 2px #000;
   }
 
-
-  /* multiplayer join-approval banner (host side) */
   #join-req {
     position: fixed; left: 50%; top: 16px; transform: translateX(-50%);
     z-index: 30; display: flex; gap: 10px; align-items: center;
-    background: rgba(20, 12, 34, 0.96); border: 1px solid rgba(180,140,255,0.6);
-    border-radius: 8px; padding: 10px 14px; color: #fff; font: 13px monospace;
+    background: var(--glass-2); border: 1px solid rgba(255,210,77,0.6);
+    border-radius: 12px; padding: 10px 14px; color: #fff; font: 13px var(--ui);
   }
   #join-req.hidden { display: none; }
   #join-req button {
-    font: 12px monospace; padding: 6px 12px; border-radius: 4px; cursor: pointer;
-    border: 1px solid rgba(255,255,255,0.35); color: #fff;
+    font: 600 12px var(--ui); padding: 6px 12px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--line); color: #fff;
   }
-  #join-allow { background: #2f5e1f; }
-  #join-allow:hover { background: #3d7a29; }
-  #join-deny { background: #6e1f1f; }
-  #join-deny:hover { background: #8a2727; }
+  #join-allow { background: var(--grass-d); }
+  #join-allow:hover { background: #4f962b; }
+  #join-deny { background: #7a2327; }
+  #join-deny:hover { background: #9a2c31; }
 
-  /* Zara companion chat */
+  /* ---- Zara: chat bubbles, input, health card (teal, like her shirt) ---- */
   #zaralog {
-    position: fixed; left: 10px; bottom: 86px; z-index: 6; max-width: 420px;
-    font: 13px monospace; color: #e7d7ff; text-shadow: 1px 1px 0 #000;
-    pointer-events: none; display: flex; flex-direction: column; gap: 2px;
+    position: fixed; left: 12px; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); z-index: 6; max-width: min(440px, 70vw);
+    font: 13px/1.4 var(--ui); color: var(--ink);
+    pointer-events: none; display: flex; flex-direction: column; gap: 4px;
   }
   #zaralog.hidden { display: none; }
   #zaralog .zaraline {
-    background: rgba(40,20,70,0.45); padding: 2px 8px; border-radius: 4px; width: fit-content;
+    background: rgba(14,40,38,0.82); border-left: 3px solid var(--teal); padding: 5px 10px; border-radius: 3px 10px 10px 3px; width: fit-content;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
   }
-  #zarachat { position: fixed; left: 10px; bottom: 60px; z-index: 9; width: 420px; }
+  #zarachat { position: fixed; left: 12px; bottom: calc(60px + env(safe-area-inset-bottom, 0px)); z-index: 9; width: min(440px, calc(100vw - 24px)); }
   #zarachat.hidden { display: none; }
   #zarainput {
-    width: 100%; box-sizing: border-box; font: 14px monospace; padding: 8px 10px;
-    border-radius: 6px; border: 1px solid rgba(180,140,255,0.6);
-    background: rgba(20,12,34,0.92); color: #fff; user-select: text;
+    width: 100%; box-sizing: border-box; font: 14px var(--ui); padding: 10px 12px;
+    border-radius: 10px; border: 1px solid rgba(53,194,173,0.7);
+    background: var(--glass-2); color: #fff; user-select: text; -webkit-user-select: text;
   }
-  #zarainput::placeholder { color: #9d86c0; }
+  #zarainput:focus { outline: 2px solid var(--teal); outline-offset: 1px; }
+  #zarainput::placeholder { color: #7fa39d; }
 
-  /* ---- survival HUD ---- */
   #night-indicator {
-    position: fixed; left: 50%; top: 10px; transform: translateX(-50%);
-    z-index: 6; font: 13px monospace; color: #fff; text-shadow: 1px 1px 0 #000;
-    background: rgba(10,15,30,0.5); padding: 4px 12px; border-radius: 12px;
-    border: 1px solid rgba(255,255,255,0.15); pointer-events: none; white-space: nowrap;
+    position: fixed; left: 50%; top: calc(10px + env(safe-area-inset-top, 0px)); transform: translateX(-50%);
+    z-index: 6; font: 600 13px var(--ui); color: var(--ink);
+    background: var(--glass); padding: 6px 14px; border-radius: 999px;
+    border: 1px solid var(--line); pointer-events: none; white-space: nowrap;
   }
-  #night-indicator.night { border-color: rgba(180,80,90,0.7); color: #ffd7d7; }
+  #night-indicator.night { border-color: rgba(229,72,77,0.7); color: #ffd7d7; background: rgba(46,12,16,0.78); }
   #night-indicator.hidden { display: none; }
 
-  /* big transient announcement (night falls / dawn / milestone) */
   #banner {
     position: fixed; left: 50%; top: 34%; transform: translate(-50%, -50%);
     z-index: 12; text-align: center; pointer-events: none; opacity: 0;
     transition: opacity 0.5s ease;
   }
   #banner.show { opacity: 1; }
-  #banner .b-title { font: bold 40px monospace; letter-spacing: 2px; text-shadow: 3px 3px 0 #000; }
-  #banner .b-sub { font: 16px monospace; color: #e6d4ff; text-shadow: 2px 2px 0 #000; margin-top: 4px; }
+  #banner .b-title { font: 700 clamp(28px, 6vw, 48px) var(--px); letter-spacing: 3px; color: var(--ink); text-shadow: 0 4px 0 rgba(0,0,0,0.6), 0 10px 26px rgba(0,0,0,0.6); }
+  #banner .b-sub { font: 600 15px var(--ui); color: var(--gold); text-shadow: 0 2px 6px #000; margin-top: 6px; letter-spacing: 1px; }
 
-  /* Zara health bar, sits just above her chat log */
   #zara-hp {
-    position: fixed; left: 12px; bottom: 112px; z-index: 6; width: 150px; height: 12px;
-    background: rgba(0,0,0,0.55); border: 1px solid rgba(180,140,255,0.5); border-radius: 6px;
+    position: fixed; left: 10px; top: calc(96px + env(safe-area-inset-top, 0px)); z-index: 6; width: 168px; height: 18px;
+    background: var(--glass); border: 1px solid rgba(53,194,173,0.6); border-radius: 9px;
     overflow: hidden; pointer-events: none; display: none;
   }
-  #zara-hp > i { display: block; height: 100%; width: 100%; background: #b06cff; transition: width 0.2s; }
+  #zara-hp > i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, var(--teal-d), var(--teal)); transition: width 0.2s; }
   #zara-hp > span {
-    position: absolute; inset: 0; text-align: center; font: bold 9px monospace;
-    color: #fff; text-shadow: 1px 1px 0 #000; line-height: 12px;
+    position: absolute; inset: 0; text-align: center; font: 700 10.5px var(--ui); letter-spacing: 0.5px;
+    color: #fff; text-shadow: 0 1px 2px #000; line-height: 18px;
   }
-  #zara-hp.down > i { background: #6e1f1f; }
+  #zara-hp.down { border-color: var(--danger); }
+  #zara-hp.down > i { background: #7a2327; }
 
-  /* milestone perk picker + game-over: shared modal look */
   .modal {
     position: fixed; inset: 0; z-index: 14; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; gap: 18px;
-    background: rgba(8, 10, 22, 0.82); color: #fff; font-family: monospace; text-align: center;
+    align-items: center; justify-content: center; gap: 18px; padding: 16px; box-sizing: border-box;
+    background: rgba(6, 9, 16, 0.84); backdrop-filter: blur(3px); color: var(--ink); font-family: var(--ui); text-align: center;
   }
   .modal.hidden { display: none; }
-  .modal h2 { margin: 0; font-size: 30px; letter-spacing: 2px; text-shadow: 3px 3px 0 #000; }
-  .modal h2.win { color: #9be060; }
-  .modal .sub { color: #cfd8e3; font-size: 14px; margin-top: -8px; }
-  .perk-row { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; max-width: 640px; }
+  .modal h2 { margin: 0; font: 700 clamp(28px, 6vw, 44px) var(--px); letter-spacing: 3px; color: var(--danger); text-shadow: 0 4px 0 rgba(0,0,0,0.6); }
+  #perk-overlay h2 { color: var(--gold); }
+  .modal h2.win { color: var(--grass); }
+  .modal .sub { color: var(--dim); font-size: 14px; margin-top: -8px; }
+  .perk-row { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; max-width: 660px; }
   .perk-card {
-    width: 170px; padding: 16px 14px; cursor: pointer; border-radius: 10px;
-    background: rgba(30,24,48,0.9); border: 2px solid rgba(180,140,255,0.4);
-    transition: transform 0.1s, border-color 0.1s;
+    width: 180px; padding: 16px 14px; cursor: pointer; border-radius: 14px; text-align: left;
+    background: var(--glass-2); border: 2px solid rgba(255,210,77,0.35);
+    transition: transform 0.1s, border-color 0.1s, background 0.1s;
   }
-  .perk-card:hover { transform: translateY(-4px); border-color: #d0b0ff; background: rgba(46,34,72,0.95); }
-  .perk-card .p-name { font: bold 16px monospace; color: #e7d7ff; margin-bottom: 8px; }
-  .perk-card .p-desc { font-size: 12px; color: #b9c2d0; line-height: 1.4; }
+  .perk-card:hover { transform: translateY(-4px); border-color: var(--gold); background: rgba(52,42,14,0.95); }
+  .perk-card .p-name { font: 700 17px var(--px); color: var(--gold); margin-bottom: 8px; letter-spacing: 1px; }
+  .perk-card .p-desc { font-size: 12.5px; color: var(--dim); line-height: 1.45; }
   .modal .btn {
-    font: bold 15px monospace; padding: 10px 22px; border-radius: 6px; cursor: pointer;
-    border: 1px solid rgba(255,255,255,0.35); background: #2f5e1f; color: #fff;
+    font: 700 18px var(--px); letter-spacing: 2px; padding: 12px 30px; border-radius: 12px; cursor: pointer;
+    border: 0; background: linear-gradient(#a6e36a, #79c23c); color: #10200a; box-shadow: 0 5px 0 var(--grass-d);
   }
-  .modal .btn:hover { background: #3d7a29; }
+  .modal .btn:hover { filter: brightness(1.08); }
 </style>
 </head>
 <body>
@@ -322,17 +348,39 @@
   <div id="zaralog" class="hidden"></div>
   <div id="zarachat" class="hidden">
     <input id="zarainput" maxlength="120" autocomplete="off"
-           placeholder="talk to Zara… (follow · come · mine wood · stop)  [Enter, Esc]">
+           placeholder="Talk to Zara: follow · come · mine wood · build a house   (Enter to send, Esc to close)">
   </div>
 
   <div id="overlay">
-    <h1>ZARA-CRAFT</h1>
-    <p>WASD — move &nbsp;·&nbsp; double-tap W — sprint &nbsp;·&nbsp; SPACE — jump / swim up &nbsp;·&nbsp; SHIFT — sneak / fly down</p>
-    <p>LEFT CLICK — break block &nbsp;·&nbsp; RIGHT CLICK — place block &nbsp;·&nbsp; E — inventory</p>
-    <p>1–9 / mouse wheel — select block &nbsp;·&nbsp; F — fly &nbsp;·&nbsp; M — mute &nbsp;·&nbsp; [ ] — view distance &nbsp;·&nbsp; ESC — pause</p>
-    <p>🟣 <b>B</b> — summon your companion <b>Zara</b> &nbsp;·&nbsp; <b>T</b> — talk to her (follow · come · mine wood · stop)</p>
-    <p>Your world and settings are saved automatically in this browser.</p>
-    <div class="start">▶ click to play</div>
+    <div class="logo">ZARA<span>CRAFT</span></div>
+    <p>Build, mine and survive the nights, with Zara at your side. Your world saves automatically in this browser.</p>
+    <div class="start">▶ CLICK TO PLAY</div>
+    <div class="keys">
+      <div class="kcard"><h4>Move</h4>
+        <div class="krow"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <b>walk</b></div>
+        <div class="krow"><kbd>W</kbd><kbd>W</kbd> <b>sprint</b> (double-tap)</div>
+        <div class="krow"><kbd>Space</kbd> <b>jump</b> / swim up</div>
+        <div class="krow"><kbd>Shift</kbd> <b>sneak</b> / fly down</div>
+      </div>
+      <div class="kcard"><h4>Build</h4>
+        <div class="krow"><kbd>Left click</kbd> <b>break</b> a block</div>
+        <div class="krow"><kbd>Right click</kbd> <b>place</b> a block</div>
+        <div class="krow"><kbd>1</kbd>–<kbd>9</kbd> or wheel <b>pick a block</b></div>
+        <div class="krow"><kbd>E</kbd> <b>inventory</b> and crafting</div>
+      </div>
+      <div class="kcard"><h4>World</h4>
+        <div class="krow"><kbd>F</kbd> <b>fly</b></div>
+        <div class="krow"><kbd>[</kbd><kbd>]</kbd> <b>view distance</b></div>
+        <div class="krow"><kbd>M</kbd> <b>mute</b></div>
+        <div class="krow"><kbd>Esc</kbd> <b>pause</b></div>
+      </div>
+      <div class="kcard z"><h4>Zara</h4>
+        <div class="krow"><kbd>B</kbd> <b>call</b> or dismiss her</div>
+        <div class="krow"><kbd>T</kbd> <b>talk</b> to her</div>
+        <div class="krow">Try: follow · come · mine wood</div>
+        <div class="krow">build a house · guard · stop</div>
+      </div>
+    </div>
     <div class="mp" id="mp">
       <input id="mp-name" maxlength="16" placeholder="your name" autocomplete="off">
       <input id="mp-pass" maxlength="24" type="password" placeholder="room password" autocomplete="off">
