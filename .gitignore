@@ -1,0 +1,14 @@
+node_modules/
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+!.env.example
+.agent_data/
+*.log
+*.db
+*.sqlite*
+.pytest_cache/
